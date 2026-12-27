@@ -1,0 +1,19 @@
+{
+  "name": "helk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal 3D bookshelf and reader for PDFs and EPUBs with notes, highlights, and Go-powered sync.",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/copy-static.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

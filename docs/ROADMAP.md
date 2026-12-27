@@ -89,7 +89,7 @@ More motion polish and micro-interactions; reading stats, streaks and goals; lib
                             ▼
                  ┌─────────────────────┐
                  │  Helk Sync service  │
-                 │  API + auth         │
+                 │  Go API + auth      │
                  │  Postgres + object  │
                  │  storage for files  │
                  └─────────────────────┘
@@ -97,7 +97,7 @@ More motion polish and micro-interactions; reading stats, streaks and goals; lib
 
 - **One web core, several shells.** The PWA is the primary target and testbed; the native shells wrap the same core.
 - **Local-first.** Each device keeps the complete library locally (as Folio does) and syncs in the background. Offline reading is never blocked by the network.
-- **Helk Sync service.** A small API of our own: TypeScript (Node or Bun) by default so the language and types are shared end-to-end; Go is the alternative if we prefer a tiny single binary. Postgres for records, S3-compatible object storage (e.g. Cloudflare R2) for book files, email magic-link or passkey auth. Self-hostable; a small personal deployment is cheap.
+- **Helk Sync service.** A small API of our own written in **Go** (single static binary, low memory, fast concurrency, easy to self-host). Postgres for records, S3-compatible object storage (e.g. Cloudflare R2) for book files, email magic-link or passkey auth. Self-hostable; a small personal deployment is cheap.
 - **Sync model.** Stable IDs for books, annotations and notes; file blobs addressed by SHA-256 and uploaded once; per-record `updatedAt`/revision for merge; progress is last-write-wins; annotations and notes are per-record with tombstones for deletes; a manual backup can seed the first device. End-to-end encryption is designed in as an optional later layer (keys stay on devices).
 - **Alternative considered: iCloud Drive / CloudKit.** Least code if the product is Apple-only and needs no server, but it cannot sync the web app or an Android app and ties the data model to Apple. Rejected as the base; could be offered later as an optional transport for the Apple apps.
 
@@ -110,7 +110,7 @@ More motion polish and micro-interactions; reading stats, streaks and goals; lib
 | **0. Baseline** | Import Folio (done); commit it to Helk; keep upstream as a read-only remote for cherry-picks | Repo builds/runs from a clean clone |
 | **1. Foundation** | Vite + TypeScript (allow JS during migration), dev/build scripts, PWA preview deployment, baseline performance numbers, first smoke test on an iPhone home-screen install | Same behaviour as upstream; `npm run build` output runs as PWA on Mac and iPhone |
 | **2. Notes & highlights** | Annotation/note data model with stable IDs and anchors; typed notes UI; notes panel; jump to note; export; more highlight colours | Can write, edit, delete and jump to notes in a PDF and in an EPUB-derived book; existing marks still load |
-| **3. Helk Sync v1** | Backend language/host decision, auth, schema and API, upload/download, delta sync, conflict handling, sync status UI, self-host setup | A book added on Mac appears on iPhone (PWA); progress, bookmark, highlight, note and shelf changes sync both ways; offline edits merge safely |
+| **3. Helk Sync v1** | Go API service, auth, schema and API, upload/download, delta sync, conflict handling, sync status UI, self-host setup | A book added on Mac appears on iPhone (PWA); progress, bookmark, highlight, note and shelf changes sync both ways; offline edits merge safely |
 | **4. Helk for iPhone** | Native shell (Capacitor or Swift), durable storage, share-sheet import, Files/iCloud Drive picker, background sync, TestFlight build | Install from TestFlight; add a PDF from Files on iPhone and open it on Mac; sync continues in background |
 | **5. Desktop without Electron** | Tauri shell, file associations, updater, CI builds | Installer and app work on macOS/Windows/Linux; Electron retired |
 | **6. Depth & delight** | Reading stats/goals, library-wide full-text search, smart shelves/tags, dictionary, read-aloud, Apple Pencil/Scribble, Android, optional E2E encryption | Chosen items shipped without regressing the performance budgets |
@@ -126,7 +126,7 @@ Notes that apply throughout:
 ## 5. Decisions to settle
 
 1. **Sync hosting:** one hosted personal instance vs self-hosted only, and where (e.g. Fly.io/Railway + R2, or a small VPS).
-2. **Backend language:** TypeScript (default) or Go.
+2. **Backend language:** **Go** (decided).
 3. **Encryption:** standard encryption at rest in v1, end-to-end encryption later — or E2E from the start.
 4. **iPhone shell:** PWA first, then Capacitor vs thin Swift app.
 5. **Upstream tracking:** periodically merge Folio improvements vs hard fork.
