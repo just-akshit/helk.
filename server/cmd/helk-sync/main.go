@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	hblobs "github.com/just-akshit/helk/server/internal/blobs"
 	hsync "github.com/just-akshit/helk/server/internal/sync"
 )
 
@@ -20,8 +22,19 @@ func main() {
 	if port == "" {
 		port = "8080"
 	}
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "./data"
+	}
+
+	blobStore, err := hblobs.NewLocalDiskStore(filepath.Join(dataDir, "blobs"))
+	if err != nil {
+		logger.Error("init blob store failed", "err", err)
+		os.Exit(1)
+	}
 
 	syncHandler := &hsync.Handler{Store: hsync.NewMemoryStore()}
+	blobHandler := &hblobs.Handler{Store: blobStore}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +43,9 @@ func main() {
 	})
 	mux.HandleFunc("POST /v1/sync/push", syncHandler.HandlePush)
 	mux.HandleFunc("GET /v1/sync/pull", syncHandler.HandlePull)
+	mux.HandleFunc("HEAD /v1/blobs/{sha256}", blobHandler.HandleHead)
+	mux.HandleFunc("PUT /v1/blobs/{sha256}", blobHandler.HandlePut)
+	mux.HandleFunc("GET /v1/blobs/{sha256}", blobHandler.HandleGet)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
@@ -61,7 +77,7 @@ func main() {
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, PUT, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
