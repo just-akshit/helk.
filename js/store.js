@@ -38,7 +38,14 @@ function open() {
         db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbp = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => {
       // a newer version of the database (from a newer Folio) still opens, at its own version
       if (req.error && req.error.name === 'VersionError') {

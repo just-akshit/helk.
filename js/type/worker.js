@@ -11,11 +11,12 @@ import { isReadingFile, isTei, readReadingFile, readTei } from './tei.js';
 import { Book, plainOf } from './compose.js';
 import { Columns } from './columns.js';
 
-const dir = /\/assets\/[^/]+\.js$/.test(new URL(import.meta.url).pathname)
-  ? new URL('./type/', import.meta.url)
-  : new URL('../../assets/type/', import.meta.url);
+const root = new URL(import.meta.url);
+root.search = '';
+root.pathname = root.pathname.replace(/\/(?:js\/type|assets)\/[^/]+\.js$/, '/assets/type/');
+const dir = root.href;
 async function get(name) {
-  const r = await fetch(new URL(name, dir));
+  const r = await fetch(dir + name);
   if (!r.ok) throw new Error(`${name} is missing`);
   return r;
 }
