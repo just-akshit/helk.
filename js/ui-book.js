@@ -8,6 +8,7 @@ import { firstInside, pageOf } from './leaves.js';
 import { notesOn } from './textmarks.js';
 import { $, esc, field, typing } from './ui-common.js';
 import { wordsUnder } from './words.js';
+import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from '../src/notes.ts';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
 
@@ -27,6 +28,11 @@ export class BookUI {
       if (b.dataset.act === 'find') {
         r.dropPicked();
         return this.openSearch(text);
+      }
+      if (b.dataset.act === 'note') {
+        this.noteDraft = { page: r.pageHere(), quote: text, color: HIGHLIGHT_COLORS[0].hex };
+        r.dropPicked();
+        return this.openBook('notes');
       }
       this.copyPicked();
     });
@@ -284,15 +290,116 @@ export class BookUI {
       for (const o of outline) if (o.page && (meta.rtl ? o.page >= p : o.page <= p + 1)) t = o.title;
       return t;
     };
+    const typedWrap = document.createElement('div');
+    typedWrap.className = 'typed-notes';
+    const marksWrap = document.createElement('div');
+    box.innerHTML = '';
+    box.append(typedWrap, marksWrap);
+
+    const renderTyped = async () => {
+      const all = await store.getNotes(meta.id).catch(() => []);
+      const list = activeNotes(all);
+      const draft = this.noteDraft || { page: r.pageHere(), quote: '', color: HIGHLIGHT_COLORS[0].hex };
+      const editing = draft.editId ? all.find((n) => n.id === draft.editId) : null;
+      const pickedColor = editing ? editing.color : draft.color;
+      typedWrap.innerHTML = `
+        <form class="note-form">
+          ${draft.quote ? `<blockquote class="note-quote">${esc(draft.quote)}</blockquote>` : ''}
+          <textarea class="note-input" rows="2" placeholder="Write a note for page ${esc(r.pageName(draft.page))}…">${esc(editing ? editing.body : '')}</textarea>
+          <div class="note-actions">
+            <div class="note-colors">${HIGHLIGHT_COLORS.map((c) => `<button type="button" class="note-dot${pickedColor === c.hex ? ' on' : ''}" data-nc="${c.hex}" aria-label="${c.label}" style="background:${c.hex}"></button>`).join('')}</div>
+            <div class="note-btns">
+              ${editing ? '<button type="button" class="note-btn" data-nact="cancel">Cancel</button>' : ''}
+              <button type="submit" class="note-btn primary">${editing ? 'Save' : 'Add note'}</button>
+            </div>
+          </div>
+        </form>
+        ${list.length ? `<div class="note-head"><span>Notes (${list.length})</span><button type="button" class="note-btn" data-nact="export">Export .md</button></div>
+        <ul class="note-list">${list
+          .map(
+            (n) => `<li class="note-item" style="--nc:${esc(n.color)}">
+              <div class="note-item-top">
+                <button type="button" class="n" data-page="${n.page}">p. ${esc(r.pageName(n.page))}</button>
+                <span class="note-item-btns">
+                  <button type="button" class="note-btn" data-nedit="${esc(n.id)}">Edit</button>
+                  <button type="button" class="note-btn" data-ndel="${esc(n.id)}">Delete</button>
+                </span>
+              </div>
+              ${n.anchor && n.anchor.kind === 'text' && n.anchor.quote ? `<blockquote class="note-quote">${esc(n.anchor.quote)}</blockquote>` : ''}
+              ${n.body ? `<p class="note-body">${esc(n.body)}</p>` : ''}
+            </li>`,
+          )
+          .join('')}</ul>` : ''}`;
+
+      const form = typedWrap.querySelector('.note-form');
+      const ta = form.querySelector('textarea');
+      typing(ta);
+      let color = pickedColor;
+      for (const dot of form.querySelectorAll('[data-nc]')) {
+        dot.addEventListener('click', () => {
+          color = dot.dataset.nc;
+          for (const d of form.querySelectorAll('[data-nc]')) d.classList.toggle('on', d === dot);
+        });
+      }
+      const cancel = form.querySelector('[data-nact="cancel"]');
+      if (cancel) cancel.addEventListener('click', () => { this.noteDraft = null; renderTyped(); });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = ta.value.trim();
+        if (!body && !draft.quote) return;
+        const saved = editing
+          ? updateNote(editing, { body, color })
+          : createNote({
+              bookId: meta.id,
+              page: draft.page,
+              anchor: draft.quote ? { kind: 'text', quote: draft.quote } : { kind: 'rect', x: 0, y: 0, w: 1, h: 1 },
+              body,
+              color,
+            });
+        await store.putNote(saved);
+        this.noteDraft = null;
+        this.toast(editing ? 'Note updated' : 'Note saved', 1200);
+        renderTyped();
+      });
+      const exp = typedWrap.querySelector('[data-nact="export"]');
+      if (exp) exp.addEventListener('click', () => this.copy(exportNotesMarkdown(meta.title, all)));
+      for (const b of typedWrap.querySelectorAll('[data-nedit]')) {
+        b.addEventListener('click', () => {
+          const target = all.find((n) => n.id === b.dataset.nedit);
+          if (!target) return;
+          this.noteDraft = {
+            editId: target.id,
+            page: target.page,
+            quote: target.anchor && target.anchor.kind === 'text' ? target.anchor.quote : '',
+            color: target.color,
+          };
+          renderTyped();
+          const nextTa = typedWrap.querySelector('textarea');
+          if (nextTa) nextTa.focus();
+        });
+      }
+      for (const b of typedWrap.querySelectorAll('[data-ndel]')) {
+        b.addEventListener('click', async () => {
+          const target = all.find((n) => n.id === b.dataset.ndel);
+          if (!target) return;
+          await store.putNote(tombstoneNote(target));
+          if (this.noteDraft && this.noteDraft.editId === target.id) this.noteDraft = null;
+          this.toast('Note deleted', 1200);
+          renderTyped();
+        });
+      }
+    };
+    renderTyped();
+
     const rows = [];
     for (const s of meta.bookmarks || []) rows.push({ page: pageOf(r.d.from, meta.pages, s), flag: s });
     for (const page of ink.pagesWithMarks()) for (const g of notesOn(ink.marks.get(page), ink.aspect)) rows.push({ page, ...g });
     rows.sort((a, b) => (meta.rtl ? b.page - a.page : a.page - b.page) || (a.flag != null ? -1 : a.y ?? 0) - (b.flag != null ? -1 : b.y ?? 0));
     if (!rows.length) {
-      box.innerHTML = `<div class="none" role="img" aria-label="No bookmarks or marks yet">${ICON.flag}${ICON.mark}</div>`;
+      marksWrap.innerHTML = `<div class="none" role="img" aria-label="No bookmarks or marks yet">${ICON.flag}${ICON.mark}</div>`;
       return;
     }
-    box.innerHTML = `<div class="line" style="justify-content:flex-end" hidden><button type="button" class="ib" data-act="copy-notes" aria-label="Copy the highlighted words" title="Copy the highlighted words">${ICON.copy}</button></div>
+    marksWrap.innerHTML = `<div class="line" style="justify-content:flex-end" hidden><button type="button" class="ib" data-act="copy-notes" aria-label="Copy the highlighted words" title="Copy the highlighted words">${ICON.copy}</button></div>
       <ul class="rows notes">${rows
         .map((x, i) =>
           x.flag != null
@@ -300,8 +407,8 @@ export class BookUI {
             : `<li><button type="button" data-page="${x.page}" data-note="${i}"${x.color ? ` style="--c:rgb(${x.color.join(',')})"` : ''}>${x.color ? '<span class="w lit"></span>' : '<canvas></canvas>'}<span class="n">${esc(r.pageName(x.page))}</span></button></li>`,
         )
         .join('')}</ul>`;
-    const tools = box.firstElementChild;
-    for (const b of box.querySelectorAll('[data-note]')) {
+    const tools = marksWrap.firstElementChild;
+    for (const b of marksWrap.querySelectorAll('[data-note]')) {
       const x = rows[+b.dataset.note];
       const el = b.firstElementChild;
       if (!x.color) {
@@ -331,7 +438,7 @@ export class BookUI {
       const lines = rows.filter((x) => x.text).map((x) => `${x.text} (${r.pageName(x.page)})`);
       this.copy(`${[meta.author, meta.title].filter(Boolean).join(', ')}\n\n${lines.join('\n\n')}`);
     });
-    for (const f of box.querySelectorAll('[data-flag]')) {
+    for (const f of marksWrap.querySelectorAll('[data-flag]')) {
       typing(f);
       f.addEventListener('change', () => {
         const names = { ...(meta.flagNames || {}) };

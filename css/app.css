@@ -1966,3 +1966,97 @@ body[data-mode='reading'] #empty {
   object-fit: cover;
   display: block;
 }
+
+/* Typed notes (Phase 2) */
+.typed-notes {
+  padding: 6px 2px 12px;
+  border-bottom: 1px solid var(--fill2);
+  margin-bottom: 10px;
+}
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.note-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  border: 1px solid var(--fill2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 13px;
+  background: transparent;
+  color: inherit;
+}
+.note-actions,
+.note-head,
+.note-item-top,
+.note-btns,
+.note-item-btns,
+.note-colors {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.note-actions,
+.note-head,
+.note-item-top {
+  justify-content: space-between;
+}
+.note-head {
+  margin-top: 12px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.note-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.note-dot.on {
+  border-color: currentColor;
+}
+.note-btn {
+  border: 1px solid var(--fill2);
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.note-btn.primary {
+  color: inherit;
+  background: var(--fill2);
+  font-weight: 600;
+}
+.note-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.note-item {
+  border-left: 3px solid var(--nc, #f6d860);
+  padding: 4px 0 4px 10px;
+}
+.note-quote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--fill2);
+  font-size: 12px;
+  opacity: 0.8;
+}
+.note-body {
+  margin: 4px 0 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
