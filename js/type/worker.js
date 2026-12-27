@@ -11,7 +11,9 @@ import { isReadingFile, isTei, readReadingFile, readTei } from './tei.js';
 import { Book, plainOf } from './compose.js';
 import { Columns } from './columns.js';
 
-const dir = new URL('../../assets/type/', import.meta.url);
+const dir = /\/assets\/[^/]+\.js$/.test(new URL(import.meta.url).pathname)
+  ? new URL('./type/', import.meta.url)
+  : new URL('../../assets/type/', import.meta.url);
 async function get(name) {
   const r = await fetch(new URL(name, dir));
   if (!r.ok) throw new Error(`${name} is missing`);

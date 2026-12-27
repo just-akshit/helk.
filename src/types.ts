@@ -1,0 +1,84 @@
+// Core shared data shapes for Helk.
+// These match the IndexedDB schema (js/store.js) and the upcoming Go sync server JSON payloads.
+
+export type ReadingStatus = 'unread' | 'reading' | 'finished';
+
+export interface Bookmark {
+  id: string;
+  page: number;
+  label?: string;
+  createdAt: number;
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+export interface Shelf {
+  id: string;
+  name: string;
+  order?: number;
+  style?: string;
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+export interface BookMeta {
+  id: string;
+  title: string;
+  author?: string;
+  pages: number;
+  aspect: number;
+  size: number;
+  fileName: string;
+  fileSha256?: string;
+  coverSha256?: string;
+  addedAt: number;
+  openedAt?: number;
+  spread?: number;
+  shelf?: string;
+  section?: string;
+  order?: number;
+  bookmarks: Bookmark[];
+  look?: Record<string, unknown>;
+  updatedAt?: number;
+  deleted?: boolean;
+}
+
+export type NoteAnchor =
+  | { kind: 'text'; quote: string; prefix?: string; suffix?: string }
+  | { kind: 'rect'; x: number; y: number; w: number; h: number };
+
+export interface Note {
+  id: string;
+  bookId: string;
+  page: number;
+  anchor: NoteAnchor;
+  color: string;
+  body: string;
+  createdAt: number;
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+export interface InkStroke {
+  id: string;
+  bookId: string;
+  page: number;
+  tool: 'pen' | 'pencil' | 'marker' | 'eraser';
+  color?: string;
+  size?: number;
+  pts: number[];
+  updatedAt: number;
+  deleted?: boolean;
+}
+
+export type SyncKind = 'book' | 'shelf' | 'progress' | 'bookmark' | 'note' | 'mark' | 'pref';
+
+export interface SyncRecord<T = unknown> {
+  kind: SyncKind;
+  id: string;
+  payload: T | null;
+  deleted: boolean;
+  updatedAt: number;
+  deviceId: string;
+  seq?: number;
+}
