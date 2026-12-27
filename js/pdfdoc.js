@@ -5,7 +5,8 @@ import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { onRight } from './leaves.js';
 import { makeCanvas, printing, Sheets } from './press.js';
 
-const base = new URL('../vendor/pdfjs/', import.meta.url).href;
+const rawBase = new URL('../vendor/pdfjs/', import.meta.url).href;
+const base = rawBase.endsWith('/') ? rawBase : rawBase + '/';
 pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.mjs';
 
 // Chromium paints every canvas on the graphics chip, in the same queue as the book: a page being painted there holds up the

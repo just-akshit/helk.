@@ -7,12 +7,14 @@
 //            from, and where each line of it went
 //   covers { id, blob }                 — JPEG of page 1, rendered once at import; under "<id>|own" a picture you chose yourself
 //   marks  { key:"<id>|<page>", bookId, page, strokes[] }
+//   notes  { id, bookId, page, anchor, color, body, createdAt, updatedAt, deleted? }
+//   outbox { seq (auto), kind, id, payload, deleted, updatedAt } — local queue for Phase 3 Go sync
 
 import { drop } from './pagestore.js';
 import { drop as dropText } from './textstore.js';
 
 const DB_NAME = 'folio-library';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbp = null;
 
 function open() {
@@ -28,8 +30,22 @@ function open() {
         const s = db.createObjectStore('marks', { keyPath: 'key' });
         s.createIndex('bookId', 'bookId', { unique: false });
       }
+      if (!db.objectStoreNames.contains('notes')) {
+        const n = db.createObjectStore('notes', { keyPath: 'id' });
+        n.createIndex('bookId', 'bookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('outbox')) {
+        db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+      }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbp = null;
+      };
+      resolve(db);
+    };
     req.onerror = () => {
       // a newer version of the database (from a newer Folio) still opens, at its own version
       if (req.error && req.error.name === 'VersionError') {
@@ -161,16 +177,19 @@ export function putOwnCover(id, blob) {
 export async function deleteBook(id) {
   drop(id);
   dropText(id);
-  const keys = await tx(['marks'], 'readonly', (t) =>
-    reqP(t.objectStore('marks').index('bookId').getAllKeys(IDBKeyRange.only(id))),
-  );
-  return tx(['books', 'files', 'covers', 'marks'], 'readwrite', (t) => {
+  const [keys, noteKeys] = await Promise.all([
+    tx(['marks'], 'readonly', (t) => reqP(t.objectStore('marks').index('bookId').getAllKeys(IDBKeyRange.only(id)))),
+    tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').index('bookId').getAllKeys(IDBKeyRange.only(id)))),
+  ]);
+  return tx(['books', 'files', 'covers', 'marks', 'notes'], 'readwrite', (t) => {
     t.objectStore('books').delete(id);
     t.objectStore('files').delete(id);
     t.objectStore('covers').delete(id);
     t.objectStore('covers').delete(`${id}|own`);
     const m = t.objectStore('marks');
     for (const k of keys) m.delete(k);
+    const n = t.objectStore('notes');
+    for (const k of noteKeys) n.delete(k);
   });
 }
 
@@ -202,5 +221,46 @@ export async function countMarks() {
     out.set(id, (out.get(id) || 0) + 1);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- notes (Phase 2) & sync outbox (Phase 3)
+
+export async function getNotes(bookId) {
+  return tx(['notes'], 'readonly', (t) =>
+    reqP(t.objectStore('notes').index('bookId').getAll(IDBKeyRange.only(bookId))),
+  );
+}
+
+export function putNote(note) {
+  return tx(['notes'], 'readwrite', (t) => {
+    t.objectStore('notes').put(note);
+    commit(t);
+  });
+}
+
+export function deleteNote(id) {
+  return tx(['notes'], 'readwrite', (t) => {
+    t.objectStore('notes').delete(id);
+    commit(t);
+  });
+}
+
+export function enqueueOutbox(entry) {
+  return tx(['outbox'], 'readwrite', (t) => {
+    t.objectStore('outbox').add(entry);
+    commit(t);
+  });
+}
+
+export async function getOutbox() {
+  return tx(['outbox'], 'readonly', (t) => reqP(t.objectStore('outbox').getAll()));
+}
+
+export function clearOutbox(seqs) {
+  return tx(['outbox'], 'readwrite', (t) => {
+    const s = t.objectStore('outbox');
+    for (const seq of seqs) s.delete(seq);
+    commit(t);
+  });
 }
 
