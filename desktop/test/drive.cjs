@@ -19,6 +19,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const flags = [`--user-data-dir=${path.join(dir, 'data')}`, `--remote-debugging-port=${PORT}`, '--enable-unsafe-swiftshader'];
 if (process.platform === 'linux' && (process.env.CI || process.getuid() === 0)) flags.push('--no-sandbox');
+if (process.platform === 'linux' && process.env.CI) {
+  flags.push('--use-gl=angle', '--use-angle=swiftshader', '--disable-gpu-sandbox', '--ignore-gpu-blocklist', '--disable-dev-shm-usage');
+}
 const children = new Set();
 const GROUPS = process.platform !== 'win32'; // (an AppImage starts the app from a process of its own)
 /** app: { exe, first (what comes before its own flags), env } */
