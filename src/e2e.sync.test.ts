@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createServer } from 'node:net';
+import { SyncClient, sha256Hex } from './sync.ts';
+import type { SyncRecord } from './types.ts';
+
+const TOKEN = 'e2e-secret';
+
+function getFreePort(): Promise<number> {
+  return new Promise((ok, fail) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', fail);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => fail(new Error('failed to allocate free port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close((err) => (err ? fail(err) : ok(port)));
+    });
+  });
+}
+
+async function waitForHealth(url: string, timeoutMs = 15_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    try {
+      const res = await fetch(`${url}/healthz`);
+      if (res.ok) return;
+    } catch {
+      /* server still starting */
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('helk-sync did not become healthy in time');
+}
+
+const HAS_GO = spawnSync('go', ['version'], { stdio: 'ignore' }).status === 0;
+
+test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { skip: !HAS_GO && 'go not installed' }, async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'helk-e2e-'));
+  const binPath = join(dataDir, process.platform === 'win32' ? 'helk-sync.exe' : 'helk-sync');
+  const built = spawnSync('go', ['build', '-o', binPath, './cmd/helk-sync'], {
+    cwd: resolve('server'),
+    stdio: 'pipe',
+  });
+  assert.equal(built.status, 0, `go build failed: ${built.stderr?.toString()}`);
+
+  const port = await getFreePort();
+  const BASE_URL = `http://127.0.0.1:${port}`;
+  const proc = spawn(binPath, [], {
+    cwd: resolve('server'),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      HELK_AUTH_TOKEN: TOKEN,
+      HELK_CORS_ORIGINS: 'http://localhost:5173',
+    },
+    stdio: 'pipe',
+  });
+
+  try {
+    await waitForHealth(BASE_URL);
+
+    // 1. /healthz works unauthenticated; /v1/sync/pull rejects missing token with 401.
+    const unauth = await fetch(`${BASE_URL}/v1/sync/pull?since=0`);
+    assert.equal(unauth.status, 401);
+
+    const mac = new SyncClient(BASE_URL, 'mac-1', { token: TOKEN });
+    const iphone = new SyncClient(BASE_URL, 'iphone-1', { token: TOKEN });
+    assert.equal(await mac.health(), true);
+
+    // 2. Push -> pull -> update -> tombstone across two devices.
+    const now = Date.now();
+    const received: SyncRecord[] = [];
+    let iphoneCursor = 0;
+
+    const r1 = await mac.syncOnce({
+      getOutbox: async () => [
+        { seq: 1, kind: 'note', id: 'note-1', payload: { body: 'First' }, deleted: false, updatedAt: now },
+      ],
+      clearOutbox: async () => {},
+      applyRemote: async () => {},
+      getCursor: () => 0,
+      setCursor: () => {},
+    });
+    assert.equal(r1.pushed, 1);
+
+    const p1 = await iphone.syncOnce({
+      getOutbox: async () => [],
+      clearOutbox: async () => {},
+      applyRemote: async (changes) => {
+        received.push(...changes);
+      },
+      getCursor: () => iphoneCursor,
+      setCursor: (s) => {
+        iphoneCursor = s;
+      },
+    });
+    assert.equal(p1.pulled, 1);
+    assert.equal((received[0].payload as { body: string }).body, 'First');
+
+    // Update then tombstone from iPhone.
+    await iphone.push([
+      { kind: 'note', id: 'note-1', payload: { body: 'Updated' }, deleted: false, updatedAt: now + 10, deviceId: 'iphone-1' },
+      { kind: 'note', id: 'note-1', payload: null, deleted: true, updatedAt: now + 20, deviceId: 'iphone-1' },
+    ]);
+
+    const macUpdates: SyncRecord[] = [];
+    await mac.syncOnce({
+      getOutbox: async () => [],
+      clearOutbox: async () => {},
+      applyRemote: async (changes) => {
+        macUpdates.push(...changes);
+      },
+      getCursor: () => 1,
+      setCursor: () => {},
+    });
+    assert.equal(macUpdates.length, 1);
+    assert.equal(macUpdates[0].deleted, true);
+    assert.equal(macUpdates[0].payload, null);
+
+    // 3. Blob upload -> HEAD dedup -> GET download.
+    const bytes = new TextEncoder().encode('%PDF-1.4 e2e test book');
+    const hash = await sha256Hex(bytes);
+    assert.equal(await mac.hasBlob(hash), false);
+    assert.equal(await mac.uploadBlob(bytes, hash), hash);
+    assert.equal(await mac.hasBlob(hash), true);
+    // Second upload short-circuits via HEAD.
+    assert.equal(await mac.uploadBlob(bytes, hash), hash);
+
+    const downloaded = new Uint8Array(await (await iphone.downloadBlob(hash)).arrayBuffer());
+    assert.deepEqual(downloaded, bytes);
+  } finally {
+    if (proc.exitCode === null) {
+      proc.kill('SIGTERM');
+      await new Promise((r) => proc.once('exit', r));
+    }
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

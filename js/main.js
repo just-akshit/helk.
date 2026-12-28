@@ -1794,6 +1794,9 @@ app.init().catch((err) => {
   document.body.insertAdjacentHTML('beforeend', `<p style="position:fixed;left:16px;bottom:60px;font:12px monospace">Could not start: ${String(err.message || err)}</p>`);
 });
 
+// Opt-in offline-first sync (no-op unless localStorage['helk-sync-url'] is configured).
+import('../src/sync-runtime.ts').then((m) => m.initSync(store)).catch(() => {});
+
 // Offline support. Service workers need a secure context (https:// or localhost); skip in Vite dev mode or with ?dev
 // so a cached copy never shadows your changes.
 if ('serviceWorker' in navigator && window.isSecureContext) {
