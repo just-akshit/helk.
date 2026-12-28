@@ -3,7 +3,7 @@
 // own cover and spine, stamped by the same dies as the real ones (stamping.js).
 
 import { bindingKind } from './binding.ts';
-import { bookDims } from './book3d.js';
+import { bookDims } from './book3d.ts';
 import { coverArt, spineArt } from './stamping.js';
 import * as store from './store.js';
 import type { BookMeta } from './types.ts';

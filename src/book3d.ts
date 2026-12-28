@@ -11,17 +11,100 @@
 
 import * as THREE from 'three';
 import { clamp } from './anim.ts';
-import { bindingKind, makeSkin, setBindingArt, setBindingKind } from './binding.ts';
+import { bindingKind, makeSkin, setBindingArt, setBindingKind, type LookWithMaterial } from './binding.ts';
 import { PAGE_EDGE } from './bookmats.js';
 import { leavesOf } from './leaves.ts';
 import { knocked } from './years.js';
-import { makeGates } from './roomlight.ts';
+import { makeGates, type GateUniforms } from './roomlight.ts';
 import { bandPicture } from './textures.ts';
 
 export const SHELF_SCALE = 0.8;
 
+export interface BookDims {
+  pages: number;
+  from: number;
+  aspect: number;
+  calRel: number;
+  Hp: number;
+  Wp: number;
+  ov: number;
+  bt: number;
+  jb: number;
+  tp: number;
+  leaves: number;
+  Hc: number;
+  Wc: number;
+  T: number;
+  rd: number;
+  arc: number;
+  center: THREE.Vector3;
+  closedW: number;
+}
+
+export interface SpineHurt {
+  wear: number;
+  seed: number;
+}
+
+export type SkinMaterial = THREE.ShaderMaterial & { color: THREE.Color };
+
+export interface BookMaterials {
+  cover: SkinMaterial;
+  back: SkinMaterial;
+  cloth: SkinMaterial;
+  endpaper: SkinMaterial;
+  spine: SkinMaterial;
+  headband: SkinMaterial;
+  edge: SkinMaterial;
+  gates: GateUniforms;
+}
+
+export interface BookLookInput extends LookWithMaterial {
+  cloth: string;
+}
+
+export interface BookTexturesInput {
+  spine: THREE.Texture | null;
+}
+
+export interface BookSharedInput {
+  edges: THREE.Texture | null;
+}
+
+export interface ResolvedPaper {
+  edge: string;
+  edgeColor: THREE.Color;
+  worn: number;
+  settings: { age: number };
+  ageTone: number;
+  foxK: number;
+  wear: number;
+}
+
+type BookSpineDims = Pick<BookDims, 'jb' | 'bt' | 'tp' | 'rd'>;
+
+interface SpineCurveResult {
+  pts: [number, number][];
+  tans: [number, number][];
+  arc: number[];
+  L: number;
+  dips: number[];
+  outerArc: number;
+  minX: number;
+}
+
+type SpineRow = { kind: 'out' | 'in'; f: number } | { kind: 'head' | 'tail'; th: number };
+
+interface BoardCornerArc {
+  cx: number;
+  cy: number;
+  r: number;
+  dx: number;
+  dy: number;
+}
+
 /** calRel: the paper's thickness relative to Folio's own book wove (1), see paper.js; from: the page its leaves begin with (leaves.js). */
-export function bookDims(pages, aspect, calRel = 1, from = 1) {
+export function bookDims(pages: number, aspect: number, calRel = 1, from = 1): BookDims {
   aspect = clamp(aspect || 0.7, 0.42, 2.2);
   let Hp = 22.6;
   let Wp = Hp * aspect;
@@ -40,16 +123,18 @@ export function bookDims(pages, aspect, calRel = 1, from = 1) {
   // the block is rounded and backed: its spine bulges out and its fore-edge is hollow by as much (as modelled
   // in tools/blender/old/folio_book.py), more for a thicker book
   const rd = clamp(0.11 * tp + 0.1, 0.1, 0.5);
-  const d = { pages, from, aspect, calRel, Hp, Wp, ov, bt, jb, tp, leaves, Hc, Wc, T, rd };
+  const base = { pages, from, aspect, calRel, Hp, Wp, ov, bt, jb, tp, leaves, Hc, Wc, T, rd };
   // the shut spine: its outer extent and its arc (the spine's artwork is laid out for that width)
-  const c = spineCurve(d, Math.PI, 0);
-  d.arc = c.outerArc;
+  const c = spineCurve(base, Math.PI, 0);
   // closed-book bounding box (book frame) → centre used as the rotation pivot on the shelf
   const minX = Math.min(-0.42, c.minX);
   const maxX = jb + Wc;
-  d.center = new THREE.Vector3((minX + maxX) / 2, 0, tp / 2);
-  d.closedW = maxX - minX;
-  return d;
+  return {
+    ...base,
+    arc: c.outerArc,
+    center: new THREE.Vector3((minX + maxX) / 2, 0, tp / 2),
+    closedW: maxX - minX,
+  };
 }
 
 // ------------------------------------------------------------------------------------------- the spine's curve
@@ -62,26 +147,26 @@ const SPINE_TUCK = 0.08; // the spine's ends run this far into the boards' edges
 const GROOVE = { depth: 0.12, at: 0.32 + SPINE_TUCK, width: 0.17 }; // cm: how deep, how far from the board, how wide
 
 /** The spine's centre line for a cover angle (0 open … π shut) and openness: points, unit tangents, arc. */
-function spineCurve(d, angle, o) {
+function spineCurve(d: BookSpineDims, angle: number, o: number): SpineCurveResult {
   const { jb, bt, tp, rd } = d;
   const zc = tp / 2;
   const ca = Math.cos(angle);
   const sa = Math.sin(angle);
-  const rot = (x, z) => [x * ca + (z - zc) * sa, -x * sa + (z - zc) * ca + zc];
+  const rot = (x: number, z: number): [number, number] => [x * ca + (z - zc) * sa, -x * sa + (z - zc) * ca + zc];
   const x0 = jb + SPINE_TUCK;
-  const A = [x0, -bt / 2];
-  const dA = [-1, 0];
+  const A: [number, number] = [x0, -bt / 2];
+  const dA: [number, number] = [-1, 0];
   const B = rot(-x0, -bt / 2);
-  const dB = [-ca, sa];
+  const dB: [number, number] = [-ca, sa];
   const dist = Math.hypot(B[0] - A[0], B[1] - A[1]) - 2 * SPINE_TUCK;
   // shut, the handles reach far enough for the curve to clear the round (x at mid-curve = x0 − ¾k)
   const kRound = (x0 + rd + SPINE_CLEAR + bt / 2) / 0.75;
   const k = Math.max(Math.min(0.9, dist * 0.36), kRound * (1 - o));
   const sag = 0.28 * o;
-  const P1 = [A[0] + dA[0] * k, A[1] + dA[1] * k - sag];
-  const P2 = [B[0] - dB[0] * k, B[1] - dB[1] * k - sag];
-  const pts = [];
-  const tans = [];
+  const P1: [number, number] = [A[0] + dA[0] * k, A[1] + dA[1] * k - sag];
+  const P2: [number, number] = [B[0] - dB[0] * k, B[1] - dB[1] * k - sag];
+  const pts: [number, number][] = [];
+  const tans: [number, number][] = [];
   for (let i = 0; i <= SPINE_NS; i++) {
     const t = i / SPINE_NS;
     const it = 1 - t;
@@ -101,10 +186,10 @@ function spineCurve(d, angle, o) {
   const dips = arc.map((a) => grooveDip(a) + grooveDip(L - a));
   let outerArc = 0;
   let minX = Infinity;
-  let prev = null;
+  let prev: [number, number] | null = null;
   for (let i = 0; i <= SPINE_NS; i++) {
     const ho = half - dips[i];
-    const q = [pts[i][0] - tans[i][1] * ho, pts[i][1] + tans[i][0] * ho];
+    const q: [number, number] = [pts[i][0] - tans[i][1] * ho, pts[i][1] + tans[i][0] * ho];
     if (prev) outerArc += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
     prev = q;
     minX = Math.min(minX, q[0]);
@@ -113,7 +198,7 @@ function spineCurve(d, angle, o) {
 }
 
 /** How far the cloth dips into the French groove at arc distance a from a board. */
-function grooveDip(a) {
+function grooveDip(a: number): number {
   const t = (a - GROOVE.at) / GROOVE.width;
   return GROOVE.depth * Math.exp(-t * t);
 }
@@ -127,14 +212,14 @@ const BLOCK_X = [0, 0.06, 0.13, 0.21, 0.34]; // cm from the back: points along a
  * toward the spine by the round at its depth, so the back bulges and the fore-edge is hollow; and backed: its
  * shoulders are rounded off under the joints.
  */
-function blockGeometry(d) {
+function blockGeometry(d: BookDims): THREE.BufferGeometry {
   const { tp, rd, Wp, Hp } = d;
   const xs = [...BLOCK_X, Wp];
   const lines = d.leaves / 128; // (the edges' picture: 128 leaves high, 12 cm wide)
-  const pos = [];
-  const nor = [];
-  const uv = [];
-  const idx = [];
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
   const n = xs.length;
   for (const side of [1, -1]) {
     const base = pos.length / 3;
@@ -191,11 +276,22 @@ const BAND_NS = 24; // along it
 const BAND_PITCH = 0.16; // one light and one dark bead
 
 export class SpineMesh {
-  constructor(d, spineMat, clothMat, bandMat = null) {
+  d: BookDims;
+  rows: SpineRow[];
+  pos: Float32Array;
+  uv: Float32Array;
+  occ: Float32Array;
+  geometry: THREE.BufferGeometry;
+  mesh: THREE.Mesh;
+  key: string;
+  band?: BandMesh;
+  hurt?: SpineHurt;
+
+  constructor(d: BookDims, spineMat: THREE.Material, clothMat: THREE.Material, bandMat: THREE.Material | null = null) {
     this.d = d;
     // the loop: outer face tail → head (rows a little in from each end, for the caps' shading), the head cap,
     // the inside head → tail, the tail cap; it closes on row 0
-    const rows = [];
+    const rows: SpineRow[] = [];
     for (const f of [0, 0.035, 0.965, 1]) rows.push({ kind: 'out', f });
     for (let k = 1; k < CAP_STEPS; k++) rows.push({ kind: 'head', th: (k / CAP_STEPS) * Math.PI });
     for (const f of [1, 0.965, 0.035, 0]) rows.push({ kind: 'in', f });
@@ -217,9 +313,9 @@ export class SpineMesh {
     g.setAttribute('folioOcc', new THREE.BufferAttribute(this.occ, 1));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
     // the outer side of the loop carries the artwork; the inside and the turned-under half of each cap, cloth
-    const outerSideT = (r) => r.kind === 'out' || (r.kind === 'head' && r.th <= Math.PI / 2 + 1e-6) || (r.kind === 'tail' && r.th >= Math.PI / 2 - 1e-6);
-    const art = [];
-    const cloth = [];
+    const outerSideT = (r: SpineRow): boolean => r.kind === 'out' || (r.kind === 'head' && r.th <= Math.PI / 2 + 1e-6) || (r.kind === 'tail' && r.th >= Math.PI / 2 - 1e-6);
+    const art: number[] = [];
+    const cloth: number[] = [];
     for (let jr = 0; jr < J; jr++) {
       const jn = (jr + 1) % J;
       const list = outerSideT(rows[jr]) && outerSideT(rows[jn]) ? art : cloth;
@@ -242,12 +338,12 @@ export class SpineMesh {
   }
 
   /** Outer arc length of the spine when shut — the spine texture is laid out for this. */
-  static closedArcLength(d) {
+  static closedArcLength(d: BookDims): number {
     return d.arc;
   }
 
   /** `shift`: how far the two boards' joints stand from where they'd be ([xR, zR, xL, zL], the open book's arch). */
-  update(angle, o, shift = null) {
+  update(angle: number, o: number, shift: [number, number, number, number] | null = null): void {
     const key = angle.toFixed(4) + '|' + o.toFixed(4) + (shift ? '|' + shift.map((v) => v.toFixed(3)).join() : '');
     if (key === this.key) return;
     this.key = key;
@@ -280,8 +376,8 @@ export class SpineMesh {
       const sEnd = Math.min(arc[i], L - arc[i]);
       for (let jr = 0; jr < this.rows.length; jr++) {
         const row = this.rows[jr];
-        let off;
-        let y;
+        let off: number;
+        let y: number;
         if (row.kind === 'out') {
           off = ho;
           y = -ytop + 2 * ytop * row.f;
@@ -292,8 +388,9 @@ export class SpineMesh {
           off = c + r * Math.cos(row.th);
           y = ytop + r * Math.sin(row.th);
         } else {
-          off = c - r * Math.cos(row.th);
-          y = -ytop - r * Math.sin(row.th);
+          const tail = row as { kind: 'tail'; th: number };
+          off = c - r * Math.cos(tail.th);
+          y = -ytop - r * Math.sin(tail.th);
         }
         if (hurt) {
           // the ends of the spine: pushed in where it was pulled off the shelf, and soft
@@ -328,7 +425,7 @@ export class SpineMesh {
  *   rolled caps  ≈ 0.10 on their inner side, where they turn under into the hollow
  *   inside       ≈ 0.30 near the head and tail, deepening to ≈ 0.57 behind the middle of the round
  */
-function spineOcclusion(row, sEnd, fromEnd, inside, u) {
+function spineOcclusion(row: SpineRow, sEnd: number, fromEnd: number, _inside: boolean, u: number): number {
   if (row.kind === 'out') {
     const g = (sEnd - GROOVE.at) / GROOVE.width;
     return 0.09 * Math.exp(-g * g);
@@ -344,7 +441,12 @@ function spineOcclusion(row, sEnd, fromEnd, inside, u) {
 
 /** A headband: a two-coloured silk bead worked over a core, in the hollow at one end of the spine. */
 class BandMesh {
-  constructor(mat) {
+  pos: Float32Array;
+  uv: Float32Array;
+  geometry: THREE.BufferGeometry;
+  mesh: THREE.Mesh;
+
+  constructor(mat: THREE.Material) {
     const C = BAND_SEG + 1;
     const n = (BAND_NS + 1) * C * 2;
     this.pos = new Float32Array(n * 3);
@@ -355,7 +457,7 @@ class BandMesh {
     g.setAttribute('position', pa);
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    const idx = [];
+    const idx: number[] = [];
     for (let b = 0; b < 2; b++)
       for (let j = 0; j < BAND_NS; j++)
         for (let k = 0; k < BAND_SEG; k++) {
@@ -370,7 +472,7 @@ class BandMesh {
     this.mesh.frustumCulled = false;
   }
 
-  update(pts, tans, arc, L, half, Hp) {
+  update(pts: [number, number][], tans: [number, number][], arc: number[], L: number, half: number, Hp: number): void {
     // along the middle of the spine's curve (not into the joints), against its inside
     const trim = Math.min(0.32, 0.2 * L);
     const P = this.pos;
@@ -423,17 +525,17 @@ const BOARD_EDGE = 0.06;
 const BOARD_ROLL = 3;
 const BOARD_ARC = 6;
 
-export function boardGeometry(W, H, bt, fore, hurt = null) {
+export function boardGeometry(W: number, H: number, bt: number, fore: number, hurt: SpineHurt | null = null): THREE.BufferGeometry {
   const h = bt / 2;
   const E = BOARD_EDGE;
   // the outline round the corners, CCW seen from +z: (+x,−y) → (+x,+y) → (−x,+y) → (−x,−y)
-  const corners = [
+  const corners: [number, number, number][] = [
     [1, -1, -Math.PI / 2],
     [1, 1, 0],
     [-1, 1, Math.PI / 2],
     [-1, -1, Math.PI],
   ];
-  const outline = []; // { cx, cy, r, dx, dy }
+  const outline: BoardCornerArc[] = []; // { cx, cy, r, dx, dy }
   for (const [sx, sy, a0] of corners) {
     const r = sx === fore ? BOARD_RC : BOARD_RS;
     const cx = sx * (W / 2 - r);
@@ -446,7 +548,7 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
   outline.push(outline[0]); // closed, so the edges' u runs on without a jump
   const N = outline.length;
   // the edge's profile from the outside face round to the inside: (inset, z, normal xy part, normal z part)
-  const prof = [];
+  const prof: [number, number, number, number][] = [];
   for (let k = 0; k <= BOARD_ROLL; k++) {
     const p = ((k / BOARD_ROLL) * Math.PI) / 2;
     prof.push([E - E * Math.sin(p), -h + E - E * Math.cos(p), Math.sin(p), -Math.cos(p)]);
@@ -455,13 +557,13 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
     const p = ((k / BOARD_ROLL) * Math.PI) / 2;
     prof.push([E - E * Math.sin(p), h - E + E * Math.cos(p), Math.sin(p), Math.cos(p)]);
   }
-  const pos = [];
-  const nor = [];
-  const uv = [];
-  const groups = [[], [], []];
-  const at = (o, inset) => [o.cx + o.dx * (o.r - inset), o.cy + o.dy * (o.r - inset)];
-  const uvOuter = (x, y) => [(W / 2 - x) / W, (y + H / 2) / H];
-  const uvInner = (x, y) => [(x + W / 2) / W, (y + H / 2) / H];
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const groups: [number[], number[], number[]] = [[], [], []];
+  const at = (o: BoardCornerArc, inset: number): [number, number] => [o.cx + o.dx * (o.r - inset), o.cy + o.dy * (o.r - inset)];
+  const uvOuter = (x: number, y: number): [number, number] => [(W / 2 - x) / W, (y + H / 2) / H];
+  const uvInner = (x: number, y: number): [number, number] => [(x + W / 2) / W, (y + H / 2) / H];
   // perimeter distance along the outline (the edges' cloth runs along it)
   const per = [0];
   for (let i = 1; i < N; i++) {
@@ -470,7 +572,7 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
     per.push(per[i - 1] + Math.hypot(bx - ax, by - ay));
   }
   // rings: the outer roll carries the cover (its art wraps a little over the edge), the rest is cloth
-  const ringStart = [];
+  const ringStart: number[] = [];
   for (let m = 0; m < prof.length; m++) {
     ringStart.push(pos.length / 3);
     const [inset, z, nxy, nz] = prof[m];
@@ -490,7 +592,7 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
     for (let i = 0; i < N - 1; i++) g.push(a0 + i, a0 + i + 1, b0 + i + 1, a0 + i, b0 + i + 1, b0 + i);
   }
   // the flat faces, as fans from the middle
-  const fan = (inset, z, nz, uvf, list, flip) => {
+  const fan = (inset: number, z: number, nz: number, uvf: (x: number, y: number) => [number, number], list: number[], flip: boolean): void => {
     const c = pos.length / 3;
     pos.push(0, 0, z);
     nor.push(0, 0, nz);
@@ -510,7 +612,7 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
   fan(E, -h, -1, uvOuter, groups[2], true);
   fan(E, h, 1, uvInner, groups[1], false);
   if (hurt && hurt.wear > 0)
-    for (let i = 0; i < pos.length; i += 3) knocked(hurt, pos[i], pos[i + 1], W, H, fore, fore).forEach((v, k) => (pos[i + k] += v));
+    for (let i = 0; i < pos.length; i += 3) knocked(hurt, pos[i], pos[i + 1], W, H, fore, fore).forEach((v: number, k: number) => (pos[i + k] += v));
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -526,8 +628,16 @@ export function boardGeometry(W, H, bt, fore, hurt = null) {
 // ------------------------------------------------------------------------------------------- book
 /** A shut book, as it stands on the shelf (the open one: openbook.js). */
 export class BookModel {
+  d: BookDims;
+  group: THREE.Group;
+  back: THREE.Mesh;
+  front: THREE.Mesh;
+  block: THREE.Mesh;
+  spine: SpineMesh;
+  hurt?: SpineHurt;
+
   /** d: dims from bookDims(). mats: { cover, back, cloth, endpaper, spine, headband, edge }. */
-  constructor(d, mats) {
+  constructor(d: BookDims, mats: BookMaterials) {
     this.d = d;
     this.group = new THREE.Group();
     this.group.name = 'book';
@@ -544,11 +654,14 @@ export class BookModel {
   }
 
   /** Its corners and the ends of its spine, knocked about by use. hurt: { wear, seed }. */
-  setHurt(hurt) {
+  setHurt(hurt: SpineHurt): void {
     if (this.hurt && Math.abs(this.hurt.wear - hurt.wear) < 0.004) return;
     const { Wc, Hc, bt } = this.d;
     if (this.hurt || hurt.wear > 0)
-      for (const [m, fore] of [[this.back, 1], [this.front, -1]]) {
+      for (const [m, fore] of [
+        [this.back, 1],
+        [this.front, -1],
+      ] as [THREE.Mesh, number][]) {
         m.geometry.dispose();
         m.geometry = boardGeometry(Wc, Hc, bt, fore, hurt);
       }
@@ -558,13 +671,13 @@ export class BookModel {
   }
 
   /** Meshes used for picking on the shelf. */
-  pickables() {
+  pickables(): THREE.Mesh[] {
     return [this.back, this.front, this.spine.mesh, this.block];
   }
 
-  dispose() {
+  dispose(): void {
     this.group.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if ('geometry' in o && o.geometry instanceof THREE.BufferGeometry) o.geometry.dispose();
     });
   }
 }
@@ -576,59 +689,59 @@ export class BookModel {
  * artwork later (shelf.ensureCover) and shows the plain binding until then. `gates` (roomlight.js): the neighbours that
  * stand in its light, shared by all of a book's materials.
  */
-export function makeBookMaterials(look, tex, shared, d, paper) {
+export function makeBookMaterials(look: BookLookInput, tex: BookTexturesInput, shared: BookSharedInput, d: BookDims, paper: ResolvedPaper): BookMaterials {
   const kind = bindingKind(look);
   const color = new THREE.Color(look.cloth);
   const gates = makeGates();
-  const face = [d.Wc, d.Hc];
-  const cover = makeSkin({ binding: kind, color, face, stamped: true, wear: true, part: 0, gates });
-  const back = makeSkin({ binding: kind, color, face, wear: true, part: 1, gates });
-  const inner = makeSkin({ binding: kind, color, face, gates });
-  const edges = makeSkin({ binding: kind, color, face: [3, d.Hc], part: 3, gates });
+  const face: [number, number] = [d.Wc, d.Hc];
+  const cover = makeSkin({ binding: kind, color, face, stamped: true, wear: true, part: 0, gates }) as SkinMaterial;
+  const back = makeSkin({ binding: kind, color, face, wear: true, part: 1, gates }) as SkinMaterial;
+  const inner = makeSkin({ binding: kind, color, face, gates }) as SkinMaterial;
+  const edges = makeSkin({ binding: kind, color, face: [3, d.Hc], part: 3, gates }) as SkinMaterial;
   // the boards' edges are often seen exactly edge-on: depth on such a sliver is ill-conditioned and would poke a
   // hairline through the spine — push it back
   edges.polygonOffset = true;
   edges.polygonOffsetFactor = 4;
   edges.polygonOffsetUnits = 4;
-  const spine = makeSkin({ binding: kind, face: [d.arc, d.Hc], stamped: true, wear: true, part: 2, gates });
+  const spine = makeSkin({ binding: kind, face: [d.arc, d.Hc], stamped: true, wear: true, part: 2, gates }) as SkinMaterial;
   spine.uniforms.dye.value.copy(color);
   setBindingArt(spine, tex.spine);
-  const headband = makeSkin({ map: headbandTexture(color), rough: 0.5, gates });
+  const headband = makeSkin({ map: headbandTexture(color), rough: 0.5, gates }) as SkinMaterial;
   return { cover, back, cloth: edges, endpaper: inner, spine, headband, edge: blockMaterial(shared, paper, gates), gates };
 }
 
 /** A headband's two silks: ivory, and the binding's colour deepened nearly to black. */
-function headbandTexture(cloth) {
+function headbandTexture(cloth: THREE.Color): THREE.DataTexture {
   const deep = cloth.clone().multiplyScalar(0.22);
   return bandPicture('#ebe3cd', '#' + deep.getHexString());
 }
 
 /** The page block's edges in a paper (paper.resolvePaper): toned with age, soiled with use, or gilt. */
-function blockMaterial(shared, r, gates) {
+function blockMaterial(shared: BookSharedInput, r: ResolvedPaper, gates: GateUniforms): SkinMaterial {
   const gilt = r.edge === 'gilt';
   // (the picture of the edges is as bright as 0.74 on average)
   const color = gilt ? new THREE.Color(0.86, 0.6, 0.24) : PAGE_EDGE.clone().multiply(r.edgeColor);
-  return makeSkin({ map: shared.edges, color: color.multiplyScalar(1 / 0.74), rough: gilt ? 0.35 : 0.9, gloss: 0.3, metal: gilt ? 0.8 : 0, block: true, gates });
+  return makeSkin({ map: shared.edges, color: color.multiplyScalar(1 / 0.74), rough: gilt ? 0.35 : 0.9, gloss: 0.3, metal: gilt ? 0.8 : 0, block: true, gates }) as SkinMaterial;
 }
 
 /** A book's age and wear on its outside and its page block. r: its paper (paper.resolvePaper); seed: years.seedOf. */
-export function ageBookMaterials(mats, r, seed, d) {
-  for (const k of ['cover', 'back', 'cloth', 'spine']) {
-    const y = mats[k].uniforms.years.value;
+export function ageBookMaterials(mats: BookMaterials, r: ResolvedPaper, seed: number, d: BookDims): void {
+  for (const k of ['cover', 'back', 'cloth', 'spine'] as const) {
+    const y = mats[k].uniforms.years.value as THREE.Vector4;
     y.set(r.worn, r.settings.age, seed, y.w);
   }
   const u = mats.edge.uniforms;
-  u.past.value.set(r.ageTone, r.foxK, r.wear, d.leaves);
-  u.page.value.set(d.Wp, d.Hp, seed);
+  (u.past.value as THREE.Vector4).set(r.ageTone, r.foxK, r.wear, d.leaves);
+  (u.page.value as THREE.Vector3).set(d.Wp, d.Hp, seed);
 }
 
 /** Recolour / change the binding of a material set in place. */
-export function restyleBookMaterials(mats, look, plain) {
+export function restyleBookMaterials(mats: BookMaterials, look: BookLookInput, plain?: boolean): void {
   const kind = bindingKind(look);
   const cloth = new THREE.Color(look.cloth);
-  for (const k of ['cover', 'back', 'endpaper', 'cloth', 'spine']) setBindingKind(mats[k], kind);
-  for (const k of ['back', 'endpaper', 'cloth']) mats[k].color.copy(cloth);
+  for (const k of ['cover', 'back', 'endpaper', 'cloth', 'spine'] as const) setBindingKind(mats[k], kind);
+  for (const k of ['back', 'endpaper', 'cloth'] as const) mats[k].color.copy(cloth);
   if (plain) mats.cover.color.copy(cloth);
-  for (const k of ['cover', 'back', 'cloth', 'spine']) mats[k].uniforms.dye.value.copy(cloth);
+  for (const k of ['cover', 'back', 'cloth', 'spine'] as const) (mats[k].uniforms.dye.value as THREE.Color).copy(cloth);
   setBindingArt(mats.headband, headbandTexture(cloth));
 }

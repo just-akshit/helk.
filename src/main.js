@@ -11,7 +11,7 @@ import { LampShow } from './lampshow.ts';
 import { Titles } from './titles.ts';
 import { edgesPicture } from './bookmats.js';
 import { loadBindings, setDefaultBinding } from './binding.ts';
-import { restyleBookMaterials } from './book3d.js';
+import { restyleBookMaterials } from './book3d.ts';
 import { UI } from './ui.ts';
 import { Loupe } from './loupe.ts';
 import * as store from './store.js';
