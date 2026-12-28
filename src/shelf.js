@@ -17,7 +17,7 @@ import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.js';
 import { fromOf, leavesOf } from './leaves.js';
 import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.js';
 
-import { clamp, smoothDamp, smoothstep } from './anim.js';
+import { clamp, smoothDamp, smoothstep } from './anim.ts';
 import * as store from './store.js';
 
 export const SHELF_Z = -36; // spine plane

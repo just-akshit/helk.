@@ -1,19 +1,19 @@
 // Small math / easing / damping helpers shared by the shelf and the reader.
 
-export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const lerp = (a, b, t) => a + (b - a) * t;
-export const invLerp = (a, b, v) => clamp((v - a) / (b - a), 0, 1);
-export const smoothstep = (a, b, x) => {
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const invLerp = (a: number, b: number, v: number) => clamp((v - a) / (b - a), 0, 1);
+export const smoothstep = (a: number, b: number, x: number) => {
   const t = invLerp(a, b, x);
   return t * t * (3 - 2 * t);
 };
 
-export const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-export const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-export const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
+export const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
 
 /** Window of a timeline: returns eased 0..1 progress of `time` inside [start, start+dur]. */
-export function seg(time, start, dur, ease = (x) => x) {
+export function seg(time: number, start: number, dur: number, ease = (x: number) => x) {
   return ease(clamp((time - start) / dur, 0, 1));
 }
 
@@ -21,7 +21,7 @@ export function seg(time, start, dur, ease = (x) => x) {
  * Critically damped smoothing (Game Programming Gems 4, "SmoothDamp").
  * `state` is an object holding the velocity in `state.v`.
  */
-export function smoothDamp(current, target, state, smoothTime, dt) {
+export function smoothDamp(current: number, target: number, state: { v: number }, smoothTime: number, dt: number) {
   smoothTime = Math.max(0.0001, smoothTime);
   if (dt <= 0) return current;
   const omega = 2 / smoothTime;
@@ -39,7 +39,7 @@ export function smoothDamp(current, target, state, smoothTime, dt) {
 }
 
 /** Deterministic hash → [0,1). */
-export function hash01(str, salt = 0) {
+export function hash01(str: string, salt = 0) {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < str.length; i++) {
     h ^= str.charCodeAt(i);
@@ -52,7 +52,7 @@ export function hash01(str, salt = 0) {
 }
 
 /** Seeded PRNG (mulberry32). */
-export function rng(seed) {
+export function rng(seed: number) {
   let a = Math.floor(seed * 4294967296) >>> 0;
   return () => {
     a |= 0;

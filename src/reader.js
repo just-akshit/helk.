@@ -27,7 +27,7 @@ import { Gestures } from './gestures.js';
 import { View } from './reader-view.js';
 import { Words } from './words.js';
 import { Thumbs } from './thumbs.js';
-import { clamp, lerp, seg, easeInOutCubic, easeOutCubic, easeInOutSine, smoothDamp, smoothstep } from './anim.js';
+import { clamp, lerp, seg, easeInOutCubic, easeOutCubic, easeInOutSine, smoothDamp, smoothstep } from './anim.ts';
 
 // (s) A book opens a few leaves short of your place, as a hand opens it; those last ones fall over after the cover.
 const UP = new THREE.Vector3(0, 1, 0);

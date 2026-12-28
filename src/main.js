@@ -26,7 +26,7 @@ import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.js';
 import { PaperMaps } from './papermaps.js';
 import { resetBook } from './textbook.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
-import { clamp, lerp } from './anim.js';
+import { clamp, lerp } from './anim.ts';
 
 const DEG = Math.PI / 180;
 const FOV = 18;

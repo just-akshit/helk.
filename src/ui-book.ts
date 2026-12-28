@@ -1,7 +1,7 @@
 // An open book's own panel: a search through its words, its contents, small pictures of its pages, and your notes in it.
 // And two small things over the page: the finds to step through, and what can be done with words picked up.
 import { ICON, nameIt } from './icons.ts';
-import { clamp } from './anim.js';
+import { clamp } from './anim.ts';
 import { drawStroke, inkSettings } from './ink.js';
 import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.js';

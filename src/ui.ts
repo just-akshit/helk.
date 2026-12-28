@@ -3,7 +3,7 @@
 // (ui-book.ts), how a book made from a text is set (ui-type.ts). Its pictures: ui-pictures.ts.
 
 import { ICON, setIcon, nameIt } from './icons.ts';
-import { clamp } from './anim.js';
+import { clamp } from './anim.ts';
 import { pageOf } from './leaves.js';
 import { $, books, esc, fill, typing } from './ui-common.ts';
 import { RoomUI } from './ui-room.ts';
