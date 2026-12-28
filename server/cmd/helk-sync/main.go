@@ -33,6 +33,7 @@ func main() {
 		os.Exit(1)
 	}
 
+	// NOTE: MemoryStore is ephemeral (local dev only) until SQLite/Postgres lands in the next phase.
 	syncHandler := &hsync.Handler{Store: hsync.NewMemoryStore()}
 	blobHandler := &hblobs.Handler{Store: blobStore}
 
@@ -51,6 +52,7 @@ func main() {
 		Addr:              ":" + port,
 		Handler:           withCORS(mux),
 		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -74,6 +76,7 @@ func main() {
 	}
 }
 
+// NOTE: wildcard CORS is for local dev only; restrict to the deployed app origin when auth lands.
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")

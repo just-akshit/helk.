@@ -4,12 +4,27 @@ package sync
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
 )
+
+var allowedKinds = map[string]bool{
+	"book":     true,
+	"shelf":    true,
+	"progress": true,
+	"bookmark": true,
+	"note":     true,
+	"mark":     true,
+	"pref":     true,
+}
+
+const maxFutureSkew = 24 * time.Hour
 
 // Record mirrors the TypeScript SyncRecord in src/types.ts.
 // Payload is raw JSON so the server stays agnostic to book/note shapes
@@ -44,8 +59,8 @@ type PullResponse struct {
 	HasMore bool     `json:"hasMore"`
 }
 
-// Store is the persistence boundary. MemoryStore implements it today;
-// Step 3.3 adds PostgresStore implementing this exact interface.
+// Store is the persistence boundary. MemoryStore implements it today (ephemeral);
+// a persistent SQLite/Postgres store will implement this exact interface next.
 type Store interface {
 	Push(deviceID string, changes []Record) (accepted []string, rejected []string, serverSeq int64, err error)
 	Pull(since int64, limit int) (changes []Record, nextSeq int64, hasMore bool, err error)
@@ -56,16 +71,20 @@ type recordKey struct {
 	id   string
 }
 
-// MemoryStore is a concurrency-safe in-memory Store for local development and unit tests.
+// MemoryStore is a concurrency-safe, ephemeral in-memory Store for local dev and tests.
+// It maintains a seq-ordered slice so Pull uses binary search (O(log n + k)) instead of sorting.
 type MemoryStore struct {
 	mu      sync.Mutex
 	seq     int64
 	records map[recordKey]Record
+	ordered []Record
+	nowFn   func() time.Time
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		records: make(map[recordKey]Record),
+		nowFn:   time.Now,
 	}
 }
 
@@ -82,29 +101,44 @@ func (m *MemoryStore) Push(deviceID string, changes []Record) ([]string, []strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	maxUpdatedAt := m.nowFn().Add(maxFutureSkew).UnixMilli()
 	accepted := make([]string, 0, len(changes))
 	rejected := make([]string, 0)
 
 	for _, rec := range changes {
-		if rec.Kind == "" || rec.ID == "" {
-			rejected = append(rejected, rec.Kind+":"+rec.ID)
+		keyStr := rec.Kind + ":" + rec.ID
+		if !allowedKinds[rec.Kind] || rec.ID == "" || strings.Contains(rec.ID, ":") {
+			rejected = append(rejected, keyStr)
 			continue
 		}
-		if rec.DeviceID == "" {
-			rec.DeviceID = deviceID
+		if rec.UpdatedAt <= 0 || rec.UpdatedAt > maxUpdatedAt {
+			rejected = append(rejected, keyStr)
+			continue
 		}
+		// Always attribute the write to the authenticated/request deviceID to prevent spoofing.
+		rec.DeviceID = deviceID
+
 		key := recordKey{kind: rec.Kind, id: rec.ID}
-		if prev, exists := m.records[key]; exists && !wins(rec, prev) {
-			rejected = append(rejected, rec.Kind+":"+rec.ID)
-			continue
+		if prev, exists := m.records[key]; exists {
+			if !wins(rec, prev) {
+				rejected = append(rejected, keyStr)
+				continue
+			}
+			// Remove superseded entry from ordered log so Pull returns only the latest per key.
+			idx := sort.Search(len(m.ordered), func(i int) bool { return m.ordered[i].Seq >= prev.Seq })
+			if idx < len(m.ordered) && m.ordered[idx].Seq == prev.Seq {
+				m.ordered = append(m.ordered[:idx], m.ordered[idx+1:]...)
+			}
 		}
+
 		m.seq++
 		rec.Seq = m.seq
 		if rec.Deleted {
 			rec.Payload = nil
 		}
 		m.records[key] = rec
-		accepted = append(accepted, rec.Kind+":"+rec.ID)
+		m.ordered = append(m.ordered, rec)
+		accepted = append(accepted, keyStr)
 	}
 
 	return accepted, rejected, m.seq, nil
@@ -118,18 +152,15 @@ func (m *MemoryStore) Pull(since int64, limit int) ([]Record, int64, bool, error
 		limit = 500
 	}
 
-	out := make([]Record, 0)
-	for _, rec := range m.records {
-		if rec.Seq > since {
-			out = append(out, rec)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Seq < out[j].Seq })
-
-	hasMore := len(out) > limit
+	start := sort.Search(len(m.ordered), func(i int) bool { return m.ordered[i].Seq > since })
+	rem := m.ordered[start:]
+	hasMore := len(rem) > limit
 	if hasMore {
-		out = out[:limit]
+		rem = rem[:limit]
 	}
+
+	out := make([]Record, len(rem))
+	copy(out, rem)
 
 	nextSeq := since
 	if len(out) > 0 {
@@ -154,6 +185,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func (h *Handler) HandlePush(w http.ResponseWriter, r *http.Request) {
 	var req PushRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+			return
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
 		return
 	}
@@ -185,7 +221,7 @@ func (h *Handler) HandlePull(w http.ResponseWriter, r *http.Request) {
 		since = n
 	}
 
-	limit := 500
+	limit := 0 // Store clamps <= 0 or > 500 to 500.
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
