@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { SyncClient, sha256Hex } from './sync.ts';
-import type { SyncRecord } from './types.ts';
+import { downloadVerifiedBlob, syncBlobs } from './sync-runtime.ts';
+import type { BookMeta, SyncRecord } from './types.ts';
 
 const TOKEN = 'e2e-secret';
 
@@ -140,17 +141,41 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
     assert.equal(bookTombs?.deleted, true);
     assert.equal(bookTombs?.payload, null);
 
-    // 3. Blob upload -> HEAD dedup -> GET download.
-    const bytes = new TextEncoder().encode('%PDF-1.4 e2e test book');
-    const hash = await sha256Hex(bytes);
-    assert.equal(await mac.hasBlob(hash), false);
-    assert.equal(await mac.uploadBlob(bytes, hash), hash);
-    assert.equal(await mac.hasBlob(hash), true);
-    // Second upload short-circuits via HEAD.
-    assert.equal(await mac.uploadBlob(bytes, hash), hash);
+    // 3. Blob sync: Device A uploads PDF + cover; Device B eagerly downloads cover & lazily verifies PDF.
+    const pdfBlob = new Blob(['%PDF-1.4 e2e test book']);
+    const pdfHash = await sha256Hex(pdfBlob);
+    const coverBlob = new Blob(['fake-jpeg-cover']);
+    const coverHash = await sha256Hex(coverBlob);
 
-    const downloaded = new Uint8Array(await (await iphone.downloadBlob(hash)).arrayBuffer());
-    assert.deepEqual(downloaded, bytes);
+    const aBooks: BookMeta[] = [
+      { id: 'book-2', title: 'Iliad', pages: 100, aspect: 0.7, size: pdfBlob.size, fileName: 'iliad.pdf', fileSha256: pdfHash, coverSha256: coverHash, addedAt: now, bookmarks: [] },
+    ];
+    const upRes = await syncBlobs(mac, {
+      listBooks: async () => aBooks,
+      putBook: async () => {},
+      getFile: async () => pdfBlob,
+      getCover: async () => coverBlob,
+      getOwnCover: async () => undefined,
+      putCover: async () => {},
+    });
+    assert.equal(upRes.uploaded, 2);
+
+    const bCovers = new Map<string, Blob>();
+    const downRes = await syncBlobs(iphone, {
+      listBooks: async () => aBooks,
+      putBook: async () => {},
+      getFile: async () => undefined,
+      getCover: async () => undefined,
+      getOwnCover: async () => undefined,
+      putCover: async (id, b) => {
+        bCovers.set(id, b);
+      },
+    });
+    assert.equal(downRes.downloadedCovers, 1);
+    assert.deepEqual(new Uint8Array(await bCovers.get('book-2')!.arrayBuffer()), new Uint8Array(await coverBlob.arrayBuffer()));
+
+    const lazyPdf = await downloadVerifiedBlob(iphone, pdfHash);
+    assert.deepEqual(new Uint8Array(await lazyPdf.arrayBuffer()), new Uint8Array(await pdfBlob.arrayBuffer()));
   } finally {
     if (proc.exitCode === null) {
       proc.kill('SIGTERM');

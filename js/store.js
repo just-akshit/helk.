@@ -120,6 +120,7 @@ export function putBook(book, opts = {}) {
     if (!fromSync) {
       if (syncKind === 'progress') {
         book.progressUpdatedAt = now;
+        delete book.progressDeviceId;
         t.objectStore('outbox').add({
           kind: 'progress',
           id: book.id,
@@ -135,6 +136,7 @@ export function putBook(book, opts = {}) {
         });
       } else if (syncKind === 'bookmark') {
         book.bookmarksUpdatedAt = now;
+        delete book.bookmarksDeviceId;
         t.objectStore('outbox').add({
           kind: 'bookmark',
           id: book.id,
@@ -144,6 +146,7 @@ export function putBook(book, opts = {}) {
         });
       } else {
         book.updatedAt = now;
+        delete book.deviceId;
         t.objectStore('outbox').add({
           kind: 'book',
           id: book.id,
@@ -213,6 +216,22 @@ export async function addBook(book, fileBlob, coverBlob, made = null, opts = {})
 
 export function getFile(id) {
   return tx(['files'], 'readonly', (t) => reqP(t.objectStore('files').get(id))).then((r) => r && r.blob);
+}
+
+/** Pure local blob cache write (never touches outbox). */
+export function putFile(id, blob) {
+  return tx(['files'], 'readwrite', (t) => {
+    t.objectStore('files').put({ id, blob });
+    commit(t);
+  });
+}
+
+/** Pure local cover cache write (never touches outbox). */
+export function putCover(id, blob, own = false) {
+  return tx(['covers'], 'readwrite', (t) => {
+    t.objectStore('covers').put({ id: own ? `${id}|own` : id, blob });
+    commit(t);
+  });
 }
 
 /** … with what it was made from, if it was made here. */
