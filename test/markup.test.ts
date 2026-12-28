@@ -70,3 +70,10 @@ test('styles preserve specificity, ancestor matching and mutable cache identity'
   assert.equal(styles.of(p), css);
   assert.equal(styles.of(p).display, 'block');
 });
+
+// Lightweight wrappers supplied by the EPUB and TEI importers remain accepted.
+test('helpers accept synthetic importer wrappers without parsed-tree metadata', () => {
+  const tree = parse('<root><p>text</p></root>');
+  assert.equal(one({ kids: tree.kids }, 'p')?.tag, 'p');
+  assert.equal(textOf({ kids: [{ t: 'plain' }, { tag: 'br', kids: [] }, { t: 'text' }] }), 'plain text');
+});

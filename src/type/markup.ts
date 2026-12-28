@@ -175,7 +175,7 @@ export function parse(src: string): MarkupElement {
   return root;
 }
 
-export function* walk(node: MarkupNode): Generator<MarkupElement> {
+export function* walk(node: { kids?: MarkupNode[] }): Generator<MarkupElement> {
   for (const k of node.kids || []) {
     if (k.tag) {
       yield k;
@@ -183,12 +183,14 @@ export function* walk(node: MarkupNode): Generator<MarkupElement> {
     }
   }
 }
-export const all = (node: MarkupNode, tag: string) => [...walk(node)].filter((k) => k.tag === tag);
-export const one = (node: MarkupNode, tag: string) => {
+export const all = (node: { kids?: MarkupNode[] }, tag: string) => [...walk(node)].filter((k) => k.tag === tag);
+export const one = (node: { kids?: MarkupNode[] }, tag: string) => {
   for (const k of walk(node)) if (k.tag === tag) return k;
   return null;
 };
-export function textOf(node: MarkupNode): string {
+export type TextContentNode = { t: string; tag?: string; kids?: undefined } | { t?: undefined; tag?: string; kids: TextContentNode[] };
+
+export function textOf(node: TextContentNode): string {
   if (node.t !== undefined) return node.t;
   let s = '';
   for (const k of node.kids) s += k.tag === 'br' ? ' ' : textOf(k);
