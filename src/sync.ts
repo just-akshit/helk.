@@ -36,26 +36,53 @@ export interface SyncAdapters {
   onStatus?: (status: SyncStatus, detail?: string) => void;
 }
 
-const DEVICE_ID_KEY = 'helk-device-id';
-
-/** Return a stable per-browser device UUID, creating one on first run. */
-export function getDeviceId(): string {
-  let id = localStorage.getItem(DEVICE_ID_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(DEVICE_ID_KEY, id);
-  }
-  return id;
+export interface SyncClientOptions {
+  /** Optional bearer token (or provider) sent in Authorization header. */
+  token?: string | (() => string | null | undefined);
+  /** Timeout for health/push/pull requests in ms (default 15s). */
+  timeoutMs?: number;
+  /** Timeout for blob HEAD/PUT/GET requests in ms (default 120s). */
+  blobTimeoutMs?: number;
 }
 
-/** Compute lowercase hex SHA-256 digest of bytes using Web Crypto. */
+const DEVICE_ID_KEY = 'helk-device-id';
+const SHA256_RE = /^[0-9a-f]{64}$/;
+let memoryDeviceId: string | null = null;
+
+function assertSha256(hash: string): void {
+  if (!SHA256_RE.test(hash)) {
+    throw new Error(`invalid sha256 hash: ${hash}`);
+  }
+}
+
+/** Return a stable per-browser device UUID, falling back to memory if localStorage is blocked. */
+export function getDeviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    if (!memoryDeviceId) memoryDeviceId = crypto.randomUUID();
+    return memoryDeviceId;
+  }
+}
+
+/** Compute lowercase hex SHA-256 digest of bytes using Web Crypto without redundant copies. */
 export async function sha256Hex(data: ArrayBuffer | Uint8Array | Blob): Promise<string> {
-  const bytes =
-    data instanceof Blob
-      ? await data.arrayBuffer()
-      : data instanceof Uint8Array
-        ? new Uint8Array(data).buffer
-        : data;
+  let bytes: ArrayBuffer;
+  if (data instanceof Blob) {
+    bytes = await data.arrayBuffer();
+  } else if (data instanceof Uint8Array) {
+    bytes =
+      data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer
+        ? data.buffer
+        : new Uint8Array(data).buffer;
+  } else {
+    bytes = data;
+  }
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -63,16 +90,32 @@ export async function sha256Hex(data: ArrayBuffer | Uint8Array | Blob): Promise<
 export class SyncClient {
   readonly baseUrl: string;
   readonly deviceId: string;
+  private readonly token?: string | (() => string | null | undefined);
+  private readonly timeoutMs: number;
+  private readonly blobTimeoutMs: number;
   private syncing = false;
 
-  constructor(baseUrl = 'http://localhost:8080', deviceId = getDeviceId()) {
+  constructor(baseUrl = 'http://localhost:8080', deviceId = getDeviceId(), opts: SyncClientOptions = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.deviceId = deviceId;
+    this.token = opts.token;
+    this.timeoutMs = opts.timeoutMs ?? 15_000;
+    this.blobTimeoutMs = opts.blobTimeoutMs ?? 120_000;
+  }
+
+  private headers(extra?: Record<string, string>): Record<string, string> {
+    const out: Record<string, string> = { ...extra };
+    const tok = typeof this.token === 'function' ? this.token() : this.token;
+    if (tok) out.Authorization = `Bearer ${tok}`;
+    return out;
   }
 
   async health(): Promise<boolean> {
     try {
-      const res = await fetch(`${this.baseUrl}/healthz`);
+      const res = await fetch(`${this.baseUrl}/healthz`, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
       return res.ok;
     } catch {
       return false;
@@ -81,7 +124,12 @@ export class SyncClient {
 
   /** HEAD /v1/blobs/:sha256 — lets us skip re-uploading identical PDFs/EPUBs. */
   async hasBlob(hash: string): Promise<boolean> {
-    const res = await fetch(`${this.baseUrl}/v1/blobs/${hash}`, { method: 'HEAD' });
+    assertSha256(hash);
+    const res = await fetch(`${this.baseUrl}/v1/blobs/${hash}`, {
+      method: 'HEAD',
+      headers: this.headers(),
+      signal: AbortSignal.timeout(this.blobTimeoutMs),
+    });
     if (res.status === 404) return false;
     if (!res.ok) throw new Error(`blob check failed: ${res.status}`);
     return true;
@@ -90,12 +138,15 @@ export class SyncClient {
   /** Upload a blob only if the server does not already hold its SHA-256. */
   async uploadBlob(data: Blob | Uint8Array | ArrayBuffer, knownHash?: string): Promise<string> {
     const hash = knownHash ?? (await sha256Hex(data));
+    assertSha256(hash);
     if (await this.hasBlob(hash)) return hash;
-    const body = data instanceof Blob ? data : new Uint8Array(data instanceof ArrayBuffer ? data : new Uint8Array(data));
+    const body: BodyInit =
+      data instanceof Blob ? data : data instanceof Uint8Array ? (data as Uint8Array<ArrayBuffer>) : new Uint8Array(data);
     const res = await fetch(`${this.baseUrl}/v1/blobs/${hash}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/octet-stream' },
+      headers: this.headers({ 'Content-Type': 'application/octet-stream' }),
       body,
+      signal: AbortSignal.timeout(this.blobTimeoutMs),
     });
     if (!res.ok) throw new Error(`blob upload failed: ${res.status}`);
     return hash;
@@ -103,7 +154,11 @@ export class SyncClient {
 
   /** Download a blob by SHA-256. */
   async downloadBlob(hash: string): Promise<Blob> {
-    const res = await fetch(`${this.baseUrl}/v1/blobs/${hash}`);
+    assertSha256(hash);
+    const res = await fetch(`${this.baseUrl}/v1/blobs/${hash}`, {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(this.blobTimeoutMs),
+    });
     if (!res.ok) throw new Error(`blob download failed: ${res.status}`);
     return res.blob();
   }
@@ -111,15 +166,19 @@ export class SyncClient {
   async push(changes: SyncRecord[]): Promise<PushResponse> {
     const res = await fetch(`${this.baseUrl}/v1/sync/push`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: this.headers({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ deviceId: this.deviceId, changes }),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!res.ok) throw new Error(`push failed: ${res.status}`);
     return res.json() as Promise<PushResponse>;
   }
 
   async pull(since: number, limit = 500): Promise<PullResponse> {
-    const res = await fetch(`${this.baseUrl}/v1/sync/pull?since=${since}&limit=${limit}`);
+    const res = await fetch(`${this.baseUrl}/v1/sync/pull?since=${since}&limit=${limit}`, {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
     if (!res.ok) throw new Error(`pull failed: ${res.status}`);
     return res.json() as Promise<PullResponse>;
   }
@@ -127,12 +186,13 @@ export class SyncClient {
   /**
    * Run one pull-then-push sync cycle.
    * Pulls every page past `getCursor()` first, then pushes queued outbox entries.
+   * Only clears accepted entries from the outbox; throws if any entries are rejected.
    */
-  async syncOnce(adapters: SyncAdapters): Promise<{ pulled: number; pushed: number }> {
-    if (this.syncing) return { pulled: 0, pushed: 0 };
+  async syncOnce(adapters: SyncAdapters): Promise<{ pulled: number; pushed: number; rejected: string[] }> {
+    if (this.syncing) return { pulled: 0, pushed: 0, rejected: [] };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       adapters.onStatus?.('offline');
-      return { pulled: 0, pushed: 0 };
+      return { pulled: 0, pushed: 0, rejected: [] };
     }
 
     this.syncing = true;
@@ -145,6 +205,9 @@ export class SyncClient {
       let hasMore = true;
       while (hasMore) {
         const page = await this.pull(cursor);
+        if (page.hasMore && page.nextSeq <= cursor) {
+          throw new Error(`pull cursor did not advance (cursor=${cursor}, nextSeq=${page.nextSeq})`);
+        }
         if (page.changes.length > 0) {
           await adapters.applyRemote(page.changes);
           pulled += page.changes.length;
@@ -155,6 +218,7 @@ export class SyncClient {
       }
 
       const pending = await adapters.getOutbox();
+      let rejected: string[] = [];
       if (pending.length > 0) {
         const records: SyncRecord[] = pending.map((e) => ({
           kind: e.kind,
@@ -164,13 +228,23 @@ export class SyncClient {
           updatedAt: e.updatedAt,
           deviceId: this.deviceId,
         }));
-        await this.push(records);
-        await adapters.clearOutbox(pending.map((e) => e.seq));
-        pushed = pending.length;
+        const resp = await this.push(records);
+        const acceptedSet = new Set(resp.accepted ?? []);
+        const acceptedSeqs = pending
+          .filter((e) => acceptedSet.has(`${e.kind}:${e.id}`))
+          .map((e) => e.seq);
+        if (acceptedSeqs.length > 0) {
+          await adapters.clearOutbox(acceptedSeqs);
+          pushed = acceptedSeqs.length;
+        }
+        rejected = resp.rejected ?? [];
+        if (rejected.length > 0) {
+          throw new Error(`sync push rejected ${rejected.length} record(s): ${rejected.join(', ')}`);
+        }
       }
 
       adapters.onStatus?.('idle');
-      return { pulled, pushed };
+      return { pulled, pushed, rejected };
     } catch (err) {
       adapters.onStatus?.('error', err instanceof Error ? err.message : String(err));
       throw err;
