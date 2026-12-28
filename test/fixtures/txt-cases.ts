@@ -1,0 +1,31 @@
+/** Synthetic input only; exercise the text parser without accessing a library. */
+const prose = 'The quiet road continued through the valley, where the travelers found a place to rest. ';
+const verse = 'Silver Clouds above the hill\nGolden Light across the stream\nMorning Birds awake and sing\nEvening Stars begin to gleam';
+export const txtCases: [string, string, string?][] = [
+  ['empty', ''], ['whitespace', '\n \t\n'], ['controls and Unicode', '\ufeffTitle: Cafe\u0301\r\n\r\n"cafe\u0301"\u2028next\u2029third\u0085last\x00\x07 😀 𐐀'],
+  ['plain metadata', 'Title: Synthetic Road\nAuthor: Example Writer\nSubtitle: A Tale\nYear: 1899\nTranslator: Example Translator\nPublisher: Example Press\n\nCHAPTER I\n\n' + prose.repeat(4)],
+  ['German metadata anonymous', 'Titel: Straße\nAutor:\nUntertitel: Erzählung\nJahr: 1900\n\n' + 'und der die das nicht ist ich sich mit den ein auch dem war. '.repeat(10)],
+  ['modern Gutenberg', 'Title: Synthetic Book\nAuthor: Example Writer\nLanguage: Finnish\nTranslator: Someone Else\n*** START OF THE PROJECT GUTENBERG EBOOK SYNTHETIC ***\nProduced by Synthetic Team\n\nCHAPTER I\n\n' + prose.repeat(4) + '\n*** END OF THE PROJECT GUTENBERG EBOOK SYNTHETIC ***\nignored'],
+  ['old Gutenberg', '***The Project Gutenberg Etext of Synthetic, by Example Writer***\nLegal words\n*END THE SMALL PRINT\n\nCHAPTER I\n\n' + prose.repeat(5) + '\nEnd of Project Gutenberg'],
+  ['Eulogikon verse references', 'Synthetic\nby Example Writer\neul_wid: synthetic\nFormat verse\n\nText\n---\n' + Array.from({ length: 14 }, (_, i) => `${i + 1}.1\tSilver Clouds above the hill`).join('\n') + '\n—\nCanonical: ignored'],
+  ['reference prose', Array.from({ length: 16 }, (_, i) => `Apol. ${i + 1}a\t${prose.repeat(3)}`).join('\n')],
+  ['numbered verse references', Array.from({ length: 50 }, (_, i) => `${i + 1}\tSilver Clouds above the hill`).join('\n')],
+  ['malformed references', 'one\ttext\nnot a reference\n[12\n\t\n{unfinished'],
+  ['Internet Classics', 'Provided by The Internet Classics Archive\n\nSynthetic\nBy Example Writer\nTranslated by Other Writer\n--------------------\n' + prose.repeat(6) + '\n--------------------\nCopyright statement: Synthetic.'],
+  ['archive scan', 'DIGITIZED BY THE INTERNET ARCHIVE\nSYNTHETIC ROAD\nBY EXAMPLE WRITER\n\n' + Array.from({ length: 35 }, (_, i) => prose.repeat(3) + '\n\nSYNTHETIC ROAD ' + (i + 1) + '\n\ncontinued through another valley.\n\n').join(''), 'synthetic_djvu.txt'],
+  ['poetry counts and continuation', 'Title: Synthetic Poem\n\n' + Array.from({ length: 8 }, (_, i) => verse + `  ${(i + 1) * 5}\n\n`).join('')],
+  ['drama', 'ACT I\n\nSCENE I\n\n' + Array.from({ length: 30 }, (_, i) => `${i % 2 ? 'ALPHA.' : 'BETA.'}\n${verse}\n\n`).join('')],
+  ['notes', 'Title: Notes Fixture\n\n' + prose + '[1] More words. [2]\n\n[1] First _note_.\n\n[2] Second note.\n\nTHE END'],
+  ['inline legend', 'Title: Signs\n\nTranscriber notes: _underscores_ indicate spaced type. =bold= is bold type.\n\n\n\n' + prose + '_marked_ =bold= ~wide~ {17} M^r y^{e} $5 here, $'],
+  ['headings contents and ranks', 'Title: Contents Fixture\n\nCONTENTS\nChapter I      1\nChapter II     9\nChapter III   19\n\n' + ['I', 'II', 'III'].map(n => `CHAPTER ${n}\n\n${prose.repeat(5)}\n\n`).join('')],
+  ['lists tables breaks', 'Title: Shapes\n\n' + prose.repeat(4) + '\n\n1) First item\n2) Second item\n   continuation\n\n| Name | Count |\n| Road | 12 |\n| Hill | 9 |\n\n***\n\n' + prose.repeat(3)],
+  ['unpaged sentence cuts', 'Title: Pages\n\n' + Array.from({ length: 5 }, (_, i) => `The road continued without ending\n\n${i + 1}\n\nthrough the valley and back again.\n\n`).join('')],
+  ['hyphenation', 'Title: Joins\n\n' + Array.from({ length: 8 }, () => 'The travelers remembered the steam-\nship and the self-\nrespect of their fellow travelers.\n\n').join('')],
+  ['Chinese', 'Title: 山河\n\n第一章 天地\n\n' + '山河天地人心，日月星辰。'.repeat(30) + '\n\n第二章\n\n' + '天地山河。'.repeat(30)],
+  ['Japanese Aozora', '合成物語\n副題\n作者\n--------------------\n【テキスト中に現れる記号について】\n--------------------\n第一章［＃大見出し］\n　｜山《やま》へ歩く。※［＃外字］\n\n底本：「合成」青空文庫'],
+  ['language scripts', 'Ἄνθρωπος λόγος\n\nשָׁלוֹם سلام 中文 日本語 한국어 😀'],
+  ['typist accents', 'Title: Letters\n\n[=a] [~n] [:o] [oe] [OE] &lt;word&gt; &amp; [p. 1]\n[p. 2]\n[p. 3]\n' + prose],
+  ['title page', 'SYNTHETIC ROAD\n\nA Novel\n\nby Example Writer\n\n1899\n\nCHAPTER I. The Valley\n\n' + prose.repeat(5)],
+  ['Markdown delegation', '# Synthetic\n\n**bold** and _slant_ [^n].\n\n[^n]: note', 'synthetic.md'],
+  ['malformed markup', 'Title: Broken\n\n_unclosed **nested [note {12 ^{bad\n\n\ud800\u0301 "\' `` -- ....'],
+];

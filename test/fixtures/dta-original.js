@@ -6,7 +6,7 @@ import { B, I, LNUM, SC, SUB, SUP, WIDE } from '../../src/type/faces.js';
 import { all, one, textOf } from '../../src/type/markup.ts';
 import { asPlay, longNames, nameOf, namesIn, rolesOf } from '../../src/type/plays.js';
 import { bookName, parted } from '../../src/type/prose.js';
-import { open, quoted, tongue } from '../../src/type/txt.js';
+import { open, quoted, tongue } from '../../src/type/txt.ts';
 
 const line = (s) => s.replace(/\s+/g, ' ').trim();
 const said = (runs) => runs.map((r) => (r.t === undefined || r.sec ? '' : r.t)).join('');

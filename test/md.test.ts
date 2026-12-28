@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { isMarkdown, readMd, type MdStory } from '../src/type/md.ts';
 import { isMarkdown as wasMarkdown, readMd as wasReadMd } from './fixtures/md-original.js';
-import { readTxt } from '../src/type/txt.js';
+import { readTxt } from '../src/type/txt.ts';
 import { mdCases } from './fixtures/md-cases.ts';
 
 const fresh = (): MdStory => ({ title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), others: [], rights: [], images: new Map() });

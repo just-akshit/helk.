@@ -3,7 +3,7 @@
 
 import { CURIOS, lookFor, suggest } from './styles.js';
 import { prepare } from './load.js';
-import { decodeText, noText, readTxt } from './txt.js';
+import { decodeText, noText, readTxt } from './txt.ts';
 import { readEpub } from './epub.js';
 import { inflate } from './faces.js';
 import { haveScenes, setScenes } from './scenes.js';

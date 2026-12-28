@@ -4,7 +4,7 @@ import { I, B, SUP, LNUM } from './faces.js';
 import { gatherNotes, noEnd, oldPages, said } from './gather.js';
 import { asPlay, fromRows } from './plays.js';
 import { fromReferences, lead } from './prose.js';
-import { nice, open, tidy, tongue } from './txt.js';
+import { nice, open, tidy, tongue } from './txt.ts';
 
 /** Mutable document contract shared with txt, gather, plays and prose.
  * Text, note calls and breaks share a run array; note calls/breaks need no style.

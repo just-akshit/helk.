@@ -3,7 +3,7 @@
 // underscores left between letters become italics, “THE END” is no chapter.
 
 import { I, SUP, LNUM } from './faces.js';
-import { quotedSigns } from './txt.js';
+import { quotedSigns } from './txt.ts';
 
 export const said = (b) => (b.runs || []).map((r) => (r.br ? ' ' : r.t || '')).join('');
 const NOTE_AT = /^\s*\[\s*(?:(?:Footnote|Fußnote|Fussnote|Anmerkung|Anm\.|Note|Nota)\s*(\d{1,4}|[A-Za-z]|[*†‡§]{1,3})?\s*[:.]?|(\d{1,4}|[a-z]|[*†‡§]{1,3})\])\s*/;

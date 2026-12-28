@@ -8,7 +8,7 @@ import { isDta, readDta } from './dta.ts';
 import { flat, longNames, nameOf, settle, speakersIn } from './plays.js';
 import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from './prose.js';
 export { bookName };
-import { open, quoted, tongue } from './txt.js';
+import { open, quoted, tongue } from './txt.ts';
 
 const line = (s) => s.replace(/\s+/g, ' ').trim();
 const empty = () => ({ title: '', subtitle: '', author: '', lang: '', year: 0, publisher: '', others: [], rights: [], blocks: [], notes: new Map(), images: new Map() });

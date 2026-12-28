@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Helk text migration synthetic integration</title>
+<h1>Text parser and compositor integration</h1>
+<pre id="result">Loading…</pre>
+<script type="module">
+import { readTxt } from '/src/type/txt.ts';
+import { readTxt as before } from './fixtures/txt-original.js';
+import { txtCases } from './fixtures/txt-cases.ts';
+import { prepare } from '/src/type/load.js';
+import { lookFor } from '/src/type/styles.js';
+import { Book } from '/src/type/compose.js';
+const result = document.querySelector('#result');
+const stable = value => JSON.stringify(value, (k, v) => v instanceof Map ? [...v] : v);
+const check = (ok, message) => { if (!ok) throw new Error(message); };
+try {
+  check(location.pathname === '/test/txt.browser.html' && !('folio' in window), 'Dedicated synthetic document required');
+  let cases = 0;
+  for (const [label, raw, name] of txtCases) {
+    check(stable(readTxt(raw, name || 'synthetic.txt')) === stable(before(raw, name || 'synthetic.txt')), `Parser parity: ${label}`);
+    cases++;
+  }
+  const sources = {
+    bin: async name => { const r = await fetch(`/assets/type/${name}.bin`); check(r.ok, `Font ${name}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()); },
+    text: async name => { const r = await fetch(`/assets/type/${name}.txt`); check(r.ok, `Text ${name}: ${r.status}`); return r.text(); },
+  };
+  const rows = [];
+  for (const label of ['plain metadata', 'poetry counts and continuation', 'notes', 'Markdown delegation']) {
+    const [, raw, name] = txtCases.find(c => c[0] === label);
+    const story = readTxt(raw, name || 'synthetic.txt');
+    const oldStory = before(raw, name || 'synthetic.txt');
+    const compose = async s => {
+      const look = lookFor({ style: 'book' }, s);
+      const { type, hyphens } = await prepare(look, s, sources);
+      const made = new Book(s, look, type, hyphens).make({});
+      const pdf = await made.pdf.save();
+      check(new TextDecoder().decode(pdf.slice(0, 5)) === '%PDF-', `PDF header: ${label}`);
+      check(made.pages > 0 && made.spots.flat().every(row => row.every(Number.isFinite)), `Finite layout: ${label}`);
+      return { pages: made.pages, places: made.places, spots: made.spots, contents: made.contents, front: made.front, bytes: pdf.length };
+    };
+    const actual = await compose(story), expected = await compose(oldStory);
+    check(stable(actual) === stable(expected), `Compositor parity: ${label}`);
+    rows.push({ label, pages: actual.pages, bytes: actual.bytes, lines: actual.spots.flat().length });
+  }
+  result.textContent = JSON.stringify({ ok: true, parserCases: cases, rows }, null, 2);
+  result.dataset.status = 'passed';
+} catch (error) {
+  result.textContent = String(error.stack || error);
+  result.dataset.status = 'failed';
+}
+</script>

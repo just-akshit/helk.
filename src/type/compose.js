@@ -8,7 +8,7 @@
 
 import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.js';
 import { grounds, frame } from './grounds.ts';
-import { nice } from './txt.js';
+import { nice } from './txt.ts';
 import { greekHead, greekNames } from './greeknames.ts';
 import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
 import { breakLines, fill, FORCED, NEVER } from './lines.js';
