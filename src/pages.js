@@ -4,7 +4,7 @@
 import { clamp } from './anim.ts';
 import { canvasToBlob, innerMargin, innerOf, marginTone, PAINTS_ITSELF, openBookPdf, renderPageToCanvas, renderQueue, TONE_V, toneOf } from './pdfdoc.js';
 import { firstInside, onRight } from './leaves.ts';
-import * as pagestore from './pagestore.js';
+import * as pagestore from './pagestore.ts';
 import * as store from './store.js';
 import { Painter } from './painter.js';
 

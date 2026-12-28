@@ -16,7 +16,7 @@ import { Painter } from './painter.js';
 import { applyPaper } from './paper.js';
 import { InkLayer } from './ink.js';
 import { openBookPdf, renderQueue, readOutline } from './pdfdoc.js';
-import * as pagestore from './pagestore.js';
+import * as pagestore from './pagestore.ts';
 import { canvasTexture, standInPage } from './textures.js';
 import * as store from './store.js';
 import { DEG, _N, _P, _T, _U, _e, _m, _q, _v, _w } from './reader-common.js';
