@@ -2,7 +2,7 @@
 import { ICON } from './icons.js';
 import { clamp } from './anim.js';
 import { inkSettings, PEN_COLORS, MARKER_COLORS, PENCIL_COLORS, PENCIL_GRADES, RANGES, TOOL_KIND, makeStroke, drawStroke, pointFactors } from './ink.js';
-import { $, choose, fill, slider } from './ui-common.js';
+import { $, choose, fill, slider } from '../src/ui-common.ts';
 import { drawTool } from './ui-pictures.js';
 
 const NAMES = { pen: 'Pen', pencil: 'Pencil', marker: 'Highlighter', eraser: 'Eraser' };

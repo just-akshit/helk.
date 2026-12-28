@@ -1,7 +1,7 @@
 // The catalogue: free libraries searched from inside Folio (catalogue.js). A tap on a text brings it onto the shelf; one that is
 // there already is opened.
 import { ICON } from './icons.js';
-import { $, esc, field, typing } from './ui-common.js';
+import { $, esc, field, typing } from '../src/ui-common.ts';
 
 let C = null; // (catalogue.js, fetched when it is first wanted)
 const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'code' });

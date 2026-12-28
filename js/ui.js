@@ -5,7 +5,7 @@
 import { ICON, setIcon, nameIt } from './icons.js';
 import { clamp } from './anim.js';
 import { pageOf } from './leaves.js';
-import { $, books, esc, fill, typing } from './ui-common.js';
+import { $, books, esc, fill, typing } from '../src/ui-common.ts';
 import { RoomUI } from './ui-room.js';
 import { ShelfUI } from './ui-shelf.js';
 import { InkUI } from './ui-ink.js';
