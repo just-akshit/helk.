@@ -1,50 +1,173 @@
 // The pages' images: rendered by pdf.js finer than the screen shows them (finer still when zoomed in), put on the leaves,
 // a few spreads kept either side of your place. A scan whose pages take long to unpack gets a second worker, the pages
 // ahead are got ready while you read, and what is done is kept (pagestore.js). Mixed into Reader (reader.js).
+import type * as THREE from 'three';
 import { clamp } from './anim.ts';
 import { canvasToBlob, innerMargin, innerOf, marginTone, PAINTS_ITSELF, openBookPdf, renderPageToCanvas, renderQueue, TONE_V, toneOf } from './pdfdoc.js';
 import { firstInside, onRight } from './leaves.ts';
 import * as pagestore from './pagestore.ts';
 import * as store from './store.js';
-import { Painter } from './painter.ts';
+import { Painter, type PaintedPage } from './painter.ts';
 
 const HEAVY = 330; // a page that takes longer than this (ms) is worth keeping
 const FINER = 1.6; // a page's image against its size on the screen
 const AHEAD = 4; // spreads got ready beyond the neighbours of the open one
 
+interface PageCanvas extends HTMLCanvasElement {
+  data?: Uint8ClampedArray | null;
+  typed?: boolean;
+  inStrips?: boolean;
+  took?: number;
+  inner?: number;
+  tone?: number[] | null;
+  later?: Promise<{ whole?: Blob; thumb?: Blob }>;
+}
+
+interface PaintedPageLike extends PaintedPage {
+  inStrips?: boolean;
+}
+
+type PageImage = PageCanvas | PaintedPageLike;
+
+interface PageRecord {
+  tex: THREE.Texture | null;
+  h: number;
+  pending: number;
+  fetched?: boolean;
+  fails?: number;
+  typed?: boolean;
+}
+
+interface PressConfig {
+  key: string;
+  spread?: number;
+  uneven?: number;
+  perCm?: number;
+  [key: string]: unknown;
+}
+
+interface PagesBookMeta {
+  id: string;
+  size: number;
+  pages?: number;
+  pageTone?: string;
+  toneV?: number;
+  inner?: number | null;
+  turned?: boolean;
+  [key: string]: unknown;
+}
+
+interface PagesBookDims {
+  Wp: number;
+  Hp: number;
+  pages: number;
+  from: number;
+}
+
+interface PagesLeaf {
+  k: number;
+  setPages(front: THREE.Texture, back: THREE.Texture, inkFront: THREE.Texture | null, inkBack: THREE.Texture | null): void;
+}
+
+interface PagesInk {
+  texture(n: number): THREE.Texture | null;
+  evict(keep: Set<number>): void;
+  sharpen(pages: number[]): void;
+}
+
+interface PagesCarrier {
+  send(canvas: PageImage, urgent: () => boolean, done: (tex: THREE.Texture) => void): void;
+  drop(): void;
+}
+
+interface PagesPdfDoc {
+  destroy(): Promise<void> | void;
+}
+
+interface PagesApp {
+  isTouch: boolean;
+  width: number;
+  height: number;
+  camera: { fov: number };
+  renderer: { capabilities: { maxTextureSize: number }; getPixelRatio(): number };
+  magnifier: { enabled: boolean };
+  invalidate(): void;
+}
+
 /** A page's picture isn't needed any more: a canvas, or what a painter has sent (painter.js). */
-const letGo = (pic) => {
-  if (pic.data) pic.data = null;
+const letGo = (pic: PageImage): void => {
+  if ('data' in pic && pic.data) pic.data = null;
   else pic.width = pic.height = 1;
 };
 
 export class Pages {
-  assignLeafTextures(leaf) {
+  declare app: PagesApp;
+  declare meta: PagesBookMeta;
+  declare d: PagesBookDims;
+  declare active: boolean;
+  declare doc: PagesPdfDoc | null;
+  declare docs: PagesPdfDoc[];
+  declare painters: Painter[];
+  declare hiring: boolean;
+  declare heavy: boolean;
+  declare visit: number;
+  declare press: PressConfig | null;
+  declare kept: Map<number, number>;
+  declare pages: Map<number, PageRecord>;
+  declare leafOf: Map<number, PagesLeaf>;
+  declare blankPaper: THREE.Texture;
+  declare placeholder: THREE.Texture;
+  declare ink: PagesInk;
+  declare carrier: PagesCarrier;
+  declare innerSamples: [number, number][] | null;
+  declare scanSamples: number[][] | null;
+  declare texH: number;
+  declare texMax: number;
+  declare alone: number;
+  declare s: number;
+  declare phase: string;
+  declare zoom: number;
+  declare pan: { x: number; y: number };
+  declare search: unknown;
+  declare _ahead: ReturnType<typeof setTimeout> | undefined;
+
+  declare sidesOf: (k: number) => [number | null, number | null];
+  declare leafWith: (page: number) => number;
+  declare ageLeaf: (leaf: PagesLeaf) => void;
+  declare ageAhead: () => void;
+  declare applyPaper: () => void;
+  declare readFit: () => { scale: number; dist: number };
+  declare keepThumb: (n: number, canvas: PageImage) => void;
+  declare thumbSize: (n: number) => number;
+  declare markFinds: () => void;
+  declare readyWords: () => void;
+
+  assignLeafTextures(leaf: PagesLeaf): void {
     const [front, back] = this.sidesOf(leaf.k);
-    const pic = (n) => (n ? this.pageTexture(n) : this.blankPaper);
-    const ink = (n) => (n ? this.ink.texture(n) : null);
+    const pic = (n: number | null): THREE.Texture => (n ? this.pageTexture(n) : this.blankPaper);
+    const ink = (n: number | null): THREE.Texture | null => (n ? this.ink.texture(n) : null);
     leaf.setPages(pic(front), pic(back), ink(front), ink(back));
     this.ageLeaf(leaf);
   }
 
 
   /** Is there something about the book that this page can still tell? */
-  sampling(n) {
-    return !(this.meta.pageTone && this.meta.toneV >= TONE_V && this.meta.inner != null) && n >= Math.min(9, this.d.pages / 8);
+  sampling(n: number): boolean {
+    return !(this.meta.pageTone && (this.meta.toneV ?? 0) >= TONE_V && this.meta.inner != null) && n >= Math.min(9, this.d.pages / 8);
   }
 
   /** What a page says about its book, if that isn't known yet (samplePages, in the background, usually saw to it). */
-  samplePage(canvas, n) {
+  samplePage(canvas: PageImage, n: number): void {
     this.sampleScanTone(canvas, n);
     if (this.meta.inner != null || !this.innerSamples || n < Math.min(9, this.d.pages / 8) || this.innerSamples.some(([p]) => p === n)) return;
     try {
-      this.innerSamples.push([n, 'inner' in canvas ? canvas.inner : innerMargin(canvas, onRight(this.d.from, n))]);
+      this.innerSamples.push([n, 'inner' in canvas ? (canvas.inner as number) : (innerMargin(canvas, onRight(this.d.from, n)) as number)]);
     } catch {
       return;
     }
-    const of = (odd) => this.innerSamples.filter(([p]) => p % 2 === odd).length;
+    const of = (odd: number): number => this.innerSamples!.filter(([p]) => p % 2 === odd).length;
     if (of(0) < 2 || of(1) < 2) return;
-    this.meta.inner = innerOf(this.innerSamples);
+    this.meta.inner = innerOf(this.innerSamples) as number;
     store.putBook(this.meta).catch(() => {});
     this.app.invalidate(); // (its fold eases to that: Reader.dive)
   }
@@ -54,43 +177,43 @@ export class Pages {
    * A scan shows its own paper: measure it on the first few pages (the margins' colour, not the ink or a dark
    * scanner border) so the paper isn't tinted and toned twice. Stored with the book; white pages count too.
    */
-  sampleScanTone(canvas, n) {
-    if ((this.meta.pageTone && this.meta.toneV >= TONE_V) || n < Math.min(9, this.d.pages / 8) || !this.scanSamples || this.scanSamples.length >= 3) return;
+  sampleScanTone(canvas: PageImage, n: number): void {
+    if ((this.meta.pageTone && (this.meta.toneV ?? 0) >= TONE_V) || n < Math.min(9, this.d.pages / 8) || !this.scanSamples || this.scanSamples.length >= 3) return;
     try {
-      const t = 'tone' in canvas ? canvas.tone : marginTone(canvas);
+      const t = 'tone' in canvas ? (canvas.tone as number[] | null | undefined) : marginTone(canvas);
       if (t) this.scanSamples.push(t);
     } catch {
       return;
     }
     if (this.scanSamples.length < 3) return;
-    this.meta.pageTone = toneOf(this.scanSamples);
+    this.meta.pageTone = toneOf(this.scanSamples) ?? undefined;
     this.meta.toneV = TONE_V;
     store.putBook(this.meta).catch(() => {});
     this.applyPaper();
   }
 
 
-  refreshLeafTexturesFor(page) {
+  refreshLeafTexturesFor(page: number): void {
     const leaf = this.leafOf.get(this.leafWith(page));
     if (leaf) this.assignLeafTextures(leaf);
   }
 
 
-  refreshAllLeafTextures() {
+  refreshAllLeafTextures(): void {
     if (!this.active) return;
     for (const leaf of this.leafOf.values()) this.assignLeafTextures(leaf);
     this.app.invalidate();
   }
 
 
-  onInkChanged(page) {
+  onInkChanged(page: number): void {
     this.refreshLeafTexturesFor(page);
     this.app.invalidate();
   }
 
 
   // =============================================================== page textures
-  computeTexHeight() {
+  computeTexHeight(): void {
     const app = this.app;
     const isTouch = app.isTouch;
     const max = Math.min(app.renderer.capabilities.maxTextureSize, isTouch ? 3072 : 4096);
@@ -104,7 +227,7 @@ export class Pages {
   }
 
 
-  pageTexture(n) {
+  pageTexture(n: number): THREE.Texture {
     const rec = this.pages.get(n);
     if (rec && rec.tex) return rec.tex;
     this.requestPage(n, 3);
@@ -113,7 +236,7 @@ export class Pages {
 
 
   /** Have page n's image ready, at least this high; one kept from another time comes at once. */
-  requestPage(n, priority = 2, height = this.texH) {
+  requestPage(n: number, priority = 2, height = this.texH): void {
     if (n < firstInside(this.d.from) || n > this.d.pages) return;
     const kept = this.kept && this.kept.get(n);
     if (!this.doc && !kept) return;
@@ -146,17 +269,17 @@ export class Pages {
       .then((canvas) => {
         if (this.visit === visit) this.showPage(n, canvas, height);
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         if (rec.pending !== height) return; // (a finer one has been asked for since)
         rec.pending = 0;
-        if (rec.tex || this.visit !== visit || (e && e.message === 'stale') || (rec.fails = (rec.fails || 0) + 1) > 4) return;
+        if (rec.tex || this.visit !== visit || (e instanceof Error && e.message === 'stale') || (rec.fails = (rec.fails || 0) + 1) > 4) return;
         console.warn('page', n, e);
-        setTimeout(() => this.visit === visit && this.pages.get(n) === rec && !rec.tex && this.requestPage(n, 0, Math.round(height * (rec.fails > 1 ? 0.6 : 1))), 400 * rec.fails);
+        setTimeout(() => this.visit === visit && this.pages.get(n) === rec && !rec.tex && this.requestPage(n, 0, Math.round(height * ((rec.fails || 0) > 1 ? 0.6 : 1))), 400 * rec.fails);
       });
   }
 
   /** A page's image is there: onto its leaf. */
-  showPage(n, canvas, height) {
+  showPage(n: number, canvas: PageImage, height: number): void {
     let rec = this.pages.get(n);
     if (!rec) this.pages.set(n, (rec = { tex: null, h: 0, pending: 0 }));
     this.samplePage(canvas, n);
@@ -166,7 +289,7 @@ export class Pages {
       letGo(canvas); // (zoomed in meanwhile: the finer one was done first, and stays)
       return;
     }
-    const typed = canvas.typed ?? true; // (not counted: there may be)
+    const typed = Boolean(canvas.typed ?? true); // (not counted: there may be)
     this.carrier.send(canvas, () => !rec.tex && this.leafOf.has(this.leafWith(n)), (tex) => {
       if (rec.pending === height) rec.pending = 0;
       if (this.pages.get(n) !== rec || (rec.tex && rec.h >= height)) return tex.dispose();
@@ -181,7 +304,7 @@ export class Pages {
   }
 
   /** What its type is printed on has changed: the pages with type on them are printed again, those in view first. */
-  setPress(press) {
+  setPress(press: PressConfig | null): void {
     if ((press && press.key) === (this.press && this.press.key)) return;
     this.press = press;
     if (!this.pages.size) return;
@@ -194,7 +317,7 @@ export class Pages {
   }
 
   /** Which of its pages were kept from another time, as they'd be printed now. */
-  async listKept() {
+  async listKept(): Promise<Map<number, number>> {
     const { visit } = this;
     const kept = await pagestore.list(this.meta.id, this.press ? this.press.key : '', !this.press || this.meta.size / this.d.pages > 24e3);
     if (this.visit === visit) this.kept = kept;
@@ -203,7 +326,7 @@ export class Pages {
 
 
   /** Render a page through the queue; one that took long is kept for another time. */
-  renderPage(n, priority, height, ahead = false) {
+  renderPage(n: number, priority: number, height: number, ahead = false): Promise<PageImage> {
     const { visit, meta, press } = this;
     const aspect = this.d.Wp / this.d.Hp;
     return renderQueue.push({
@@ -211,7 +334,7 @@ export class Pages {
       page: n,
       priority,
       ahead,
-      run: async (lane) => {
+      run: async (lane: number): Promise<PageImage> => {
         if (this.visit !== visit || !this.doc) throw new Error('stale');
         const t = performance.now();
         const W = Math.round(height * aspect);
@@ -219,34 +342,36 @@ export class Pages {
         // (a finer one, for a closer look, is painted here: nothing is turning then, and it is to be there at once)
         const painter = height <= this.texH && (this.painters[lane] || this.painters[0]);
         const keep = height <= this.texH && this.kept;
-        const canvas =
+        const canvas: PageImage =
           (painter && (await painter.page({ n, W, H: height, ...how, sample: this.sampling(n), right: onRight(this.d.from, n), thumb: this.thumbSize(n), heavy: keep ? HEAVY : 0 }))) ||
-          (await renderPageToCanvas(this.docs[lane] || this.doc, n, W, height, how));
+          ((await renderPageToCanvas(this.docs[lane] || this.doc, n, W, height, how as { press?: null })) as PageCanvas);
         if (this.visit !== visit) throw new Error('stale');
         if (canvas.typed && press !== this.press) throw new Error('stale'); // (on another paper by now: asked for again)
         const took = canvas.took || performance.now() - t;
         if (took > HEAVY && keep) {
           this.heavy = true;
           this.moreHands();
-          const blob = canvas.later ? canvas.later.then((m) => m.whole) : canvasToBlob(canvas, 'image/jpeg', 0.93); // (as the canvas is now: it may be let go of right after)
-          blob.then((b) => b && pagestore.put(meta.id, n, height, b, canvas.typed ? press.key : null)).then((ok) => ok && this.visit === visit && this.kept.set(n, height));
+          const blob: Promise<Blob | null | undefined> = canvas.later
+            ? canvas.later.then((m) => m.whole)
+            : canvasToBlob(canvas as PageCanvas, 'image/jpeg', 0.93); // (as the canvas is now: it may be let go of right after)
+          blob.then((b) => b && pagestore.put(meta.id, n, height, b, canvas.typed && press ? press.key : null)).then((ok) => ok && this.visit === visit && this.kept.set(n, height));
         }
         return canvas;
       },
-    });
+    }) as Promise<PageImage>;
   }
 
-  async keptPage(n, height) {
+  async keptPage(n: number, height: number): Promise<PageCanvas | null> {
     const { blob, typed } = (await pagestore.get(this.meta.id, n, height, this.press ? this.press.key : '')) || {};
     if (!blob) return null;
     try {
       const img = await createImageBitmap(blob);
-      const c = document.createElement('canvas');
+      const c = document.createElement('canvas') as PageCanvas;
       c.width = img.width;
       c.height = img.height;
       c.typed = typed;
       c.inStrips = PAINTS_ITSELF; // (pagetex.js)
-      c.getContext('2d', { willReadFrequently: PAINTS_ITSELF }).drawImage(img, 0, 0);
+      c.getContext('2d', { willReadFrequently: PAINTS_ITSELF })?.drawImage(img, 0, 0);
       img.close && img.close();
       return c;
     } catch {
@@ -258,20 +383,23 @@ export class Pages {
    * Unpacking a big scan's page keeps one worker busy for a second or more: a second worker does the page beside it. It
    * needs the file in memory once more, so not for the very large ones.
    */
-  async moreHands() {
+  async moreHands(): Promise<void> {
     if (Math.max(this.docs.length, this.painters.length) > 1 || this.hiring || this.meta.size > 150e6 || (navigator.hardwareConcurrency || 4) < 4) return;
     this.hiring = true;
     const { visit } = this;
     try {
-      const blob = await store.getFile(this.meta.id);
+      const blob = (await store.getFile(this.meta.id)) as File;
       if (this.painters.length) {
         const painter = await Painter.hire(blob, this.meta);
         if (!painter) return;
         if (this.visit !== visit) return painter.leave();
         this.painters.push(painter);
       } else {
-        const doc = await openBookPdf(await blob.arrayBuffer(), this.meta);
-        if (this.visit !== visit) return doc.destroy();
+        const doc = (await openBookPdf(await blob.arrayBuffer(), this.meta)) as PagesPdfDoc;
+        if (this.visit !== visit) {
+          doc.destroy();
+          return;
+        }
         this.docs.push(doc);
       }
       renderQueue.lanes = 2;
@@ -283,10 +411,10 @@ export class Pages {
   }
 
   /** While you read a heavy scan, the pages to come are got ready one by one, and kept. */
-  readAhead() {
+  readAhead(): void {
     if (!this.active || !this.doc || !this.heavy || this.phase !== 'reading' || document.hidden) return;
     const { visit } = this;
-    const want = [];
+    const want: number[] = [];
     const l = 2 * this.s + this.d.from - 1; // (the left-hand page)
     for (let i = 2; i <= AHEAD; i++) want.push(l + 2 * i, l + 2 * i + 1);
     want.push(l - 4, l - 3);
@@ -304,11 +432,11 @@ export class Pages {
   }
 
 
-  prefetchSpread(s, priority = 1) {
+  prefetchSpread(s: number, priority = 1): void {
     const l = 2 * s + this.d.from - 1;
     const r = l + 1;
     // the place you are at comes first: what was meant for later, or for pages already leafed past, can go
-    renderQueue.cancelWhere((j) => j.ahead || j.page < l - 4 || j.page > r + 4);
+    renderQueue.cancelWhere((j: { ahead?: boolean; page: number }) => j.ahead || j.page < l - 4 || j.page > r + 4);
     clearTimeout(this._ahead);
     this._ahead = setTimeout(() => this.readAhead(), 1800);
     this.ageAhead();
@@ -324,11 +452,11 @@ export class Pages {
   }
 
 
-  evictPages() {
+  evictPages(): void {
     // ink layers (two page-sized canvases each) only for the pages on the leaves in use
     if (this.ink) {
-      const keep = new Set();
-      for (const k of this.leafOf.keys()) for (const n of this.sidesOf(k)) keep.add(n);
+      const keep = new Set<number>();
+      for (const k of this.leafOf.keys()) for (const n of this.sidesOf(k)) if (n != null) keep.add(n);
       this.ink.evict(keep);
     }
     // page images kept: this spread and two either side (each ≈ 18 MB on the GPU at an iPad's resolution)
@@ -350,7 +478,7 @@ export class Pages {
   }
 
 
-  onZoomSettled() {
+  onZoomSettled(): void {
     if (!this.doc) return;
     const glass = this.app.magnifier.enabled ? 1.9 : 1;
     const near = (this.zoom / (this.alone || 1)) * glass;

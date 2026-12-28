@@ -9,7 +9,7 @@ import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor, realPage, startOf } from './leaves.ts';
 import { readsLeft, turnAround } from './turned.ts';
 import * as store from './store.js';
-import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
+import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
 import { loadPdf } from './pdfcrypt.js';
 import { coverOf, isText, newChoice, printOf, saidOf, typeset } from './textbook.js';
 import { sha256Hex } from './sync.ts';

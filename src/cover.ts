@@ -16,12 +16,50 @@ export const COVER_V = 2;
 const SAME = 13; // colours this near (in Lab) are the same paper: older leaves are browner, scanners drift
 const LINES = 0.2; // the share of a page's height that lines of print must fill
 
+type LabColor = [number, number, number];
+type RgbTuple = [number, number, number];
+
+interface ShrunkCanvas {
+  w: number;
+  h: number;
+  px: Float32Array;
+}
+
+interface ColorBucket {
+  n: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+export interface CoverAnalysis {
+  designed: boolean;
+  dominant: string | null;
+  edge: string | null;
+}
+
+export interface CoverVerdict extends CoverAnalysis {
+  filled: boolean;
+  text: boolean;
+}
+
+interface PdfPageLike {
+  view: [number, number, number, number];
+  getViewport(opts: { scale: number }): { width: number; height: number };
+  getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[] }>;
+}
+
+export interface PdfDocLike {
+  numPages: number;
+  getPage(n: number): Promise<PdfPageLike>;
+}
+
 // ------------------------------------------------------------------ looking at a page
 /** A canvas made small, each pixel the mean of what it covers: { w, h, px: Float32 r g b … } */
-function shrunk(canvas, w) {
+function shrunk(canvas: HTMLCanvasElement, w: number): ShrunkCanvas {
   const W = canvas.width;
   const H = canvas.height;
-  const src = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+  const src = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, W, H).data;
   w = Math.min(w, W);
   const h = Math.max(8, Math.round((H / W) * w));
   const px = new Float32Array(w * h * 3);
@@ -41,9 +79,9 @@ function shrunk(canvas, w) {
   return { w, h, px };
 }
 
-const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-const root = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
-function lab(r, g, b) {
+const linear = (v: number): number => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const root = (t: number): number => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+function lab(r: number, g: number, b: number): LabColor {
   r = linear(r);
   g = linear(g);
   b = linear(b);
@@ -52,13 +90,13 @@ function lab(r, g, b) {
   const z = root((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
-const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
-const middle = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+const apart = (p: LabColor, q: LabColor): number => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+const middle = (list: number[]): number => list.sort((a, b) => a - b)[list.length >> 1];
 
 /** What a page is made of: the colour of its lighter half, its edges left out. */
-export function groundOf(canvas) {
+export function groundOf(canvas: HTMLCanvasElement): LabColor {
   const { w, h, px } = shrunk(canvas, 96);
-  const all = [];
+  const all: LabColor[] = [];
   for (let y = Math.floor(h * 0.06); y < h * 0.94; y++)
     for (let x = Math.floor(w * 0.08); x < w * 0.92; x++) {
       const o = 3 * (y * w + x);
@@ -66,17 +104,17 @@ export function groundOf(canvas) {
     }
   all.sort((a, b) => b[0] - a[0]);
   const top = all.slice(0, Math.max(1, Math.round(all.length * 0.45)));
-  return [0, 1, 2].map((k) => middle(top.map((c) => c[k])));
+  return [0, 1, 2].map((k) => middle(top.map((c) => c[k]))) as LabColor;
 }
 
 /** Could paper have this colour, white to browned? (Some covers do too.) */
-const papery = ([L, a, b]) => L >= 50 && a <= 14 && Math.hypot(a, b) <= 36;
+const papery = ([L, a, b]: LabColor): boolean => L >= 50 && a <= 14 && Math.hypot(a, b) <= 36;
 
 /**
  * How much of a page's height holds lines of print (0 … 1). In five upright strips the ink comes and goes down the page;
  * where most of them do so at one and the same pitch, there are lines. A weave, marbling and ornaments don't.
  */
-export function printLines(canvas) {
+export function printLines(canvas: HTMLCanvasElement): number {
   const W = 512;
   const CELL = 16;
   const WIN = 96;
@@ -87,7 +125,7 @@ export function printLines(canvas) {
   // the ink: how far below its own cell's paper each pixel is
   const ink = new Float32Array(w * ch * CELL);
   const cell = new Float32Array(CELL * CELL);
-  const grey = (o) => 0.299 * px[3 * o] + 0.587 * px[3 * o + 1] + 0.114 * px[3 * o + 2];
+  const grey = (o: number): number => 0.299 * px[3 * o] + 0.587 * px[3 * o + 1] + 0.114 * px[3 * o + 2];
   for (let cy = 0; cy < ch; cy++)
     for (let cx = 0; cx < cw; cx++) {
       let n = 0;
@@ -102,13 +140,13 @@ export function printLines(canvas) {
     }
   const x0 = Math.floor(w * 0.14);
   const x1 = Math.min(Math.floor(w * 0.86), cw * CELL);
-  const strips = Array.from({ length: 5 }, (_, i) => [Math.round(x0 + ((x1 - x0) * i) / 5), Math.round(x0 + ((x1 - x0) * (i + 1)) / 5)]);
+  const strips: [number, number][] = Array.from({ length: 5 }, (_, i) => [Math.round(x0 + ((x1 - x0) * i) / 5), Math.round(x0 + ((x1 - x0) * (i + 1)) / 5)]);
   const q = new Float32Array(WIN);
   let hits = 0;
   let windows = 0;
   for (let y = 0; y + WIN <= ch * CELL; y += 32) {
     windows++;
-    const pitches = [];
+    const pitches: number[] = [];
     for (const [a, b] of strips) {
       let mean = 0;
       let dark = 0; // (letters are dark: a weave is not)
@@ -150,13 +188,13 @@ export function printLines(canvas) {
 }
 
 /** Letters on an even ground, as on a title page? Marbled and rubbed boards are uneven, blank ones have none. */
-function lettered(canvas) {
+function lettered(canvas: HTMLCanvasElement): boolean {
   const CELL = 16;
   const { w, h, px } = shrunk(canvas, 512);
   const cw = Math.floor(w / CELL);
   const ch = Math.floor(h / CELL);
   const cell = new Float32Array(CELL * CELL);
-  const papers = [];
+  const papers: number[] = [];
   let some = 0;
   for (let cy = Math.floor(ch * 0.08); cy < Math.floor(ch * 0.92); cy++)
     for (let cx = Math.floor(cw / 8); cx < Math.floor((7 * cw) / 8); cx++) {
@@ -180,19 +218,19 @@ function lettered(canvas) {
 
 // ------------------------------------------------------------------ the verdict
 /** Colour or pictures all over page 1? And the colours for a cloth that goes with it. */
-export function analyseCover(canvas) {
+export function analyseCover(canvas: HTMLCanvasElement): CoverAnalysis {
   const { w, h, px } = shrunk(canvas, 48);
   let inked = 0;
   let satSum = 0;
-  const buckets = new Map();
-  const edge = [0, 0, 0, 0];
+  const buckets = new Map<string, ColorBucket>();
+  const edge: [number, number, number, number] = [0, 0, 0, 0];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 3;
       const r = px[i];
       const g = px[i + 1];
       const b = px[i + 2];
-      const [, s, l] = rgbToHsl(r, g, b);
+      const [, s, l] = rgbToHsl(r, g, b) as [number, number, number];
       satSum += s;
       if (l < 0.86 || s > 0.25) inked++;
       if (x < 4) {
@@ -215,11 +253,11 @@ export function analyseCover(canvas) {
   const inkFrac = inked / total;
   const meanSat = satSum / total;
   // dominant non-white bucket, weighted by saturation so a coloured block beats grey text
-  let best = null;
+  let best: RgbTuple | null = null;
   let bestScore = -1;
   for (const bk of buckets.values()) {
-    const c = [bk.r / bk.n, bk.g / bk.n, bk.b / bk.n];
-    const [, s, l] = rgbToHsl(...c);
+    const c: RgbTuple = [bk.r / bk.n, bk.g / bk.n, bk.b / bk.n];
+    const [, s, l] = rgbToHsl(...c) as [number, number, number];
     if (l > 0.9) continue;
     const score = bk.n * (0.35 + s);
     if (score > bestScore) {
@@ -227,7 +265,7 @@ export function analyseCover(canvas) {
       best = c;
     }
   }
-  const hex = (rgb) => (rgb ? '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') : null);
+  const hex = (rgb: number[] | null): string | null => (rgb ? '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') : null);
   return { designed: inkFrac > 0.5 || (meanSat > 0.2 && inkFrac > 0.3), dominant: hex(best), edge: hex(edge.slice(0, 3).map((v) => v / edge[3])) };
 }
 
@@ -237,39 +275,42 @@ export function analyseCover(canvas) {
  *   text     page 1 is a page of print: it must be there to read, even if it is wanted on the outside
  * `doc` may be missing for a file too large to open on the side: `tone`, its paper as measured before, stands in.
  */
-export async function judgeCover(canvas, doc, tone = null) {
+export async function judgeCover(canvas: HTMLCanvasElement, doc: PdfDocLike | null | undefined, tone: string | null = null): Promise<CoverVerdict> {
   const a = analyseCover(canvas);
   const own = groundOf(canvas);
   const paper = papery(own);
   const text = (paper || !a.designed) && printLines(canvas) >= LINES;
-  const v = { ...a, filled: a.designed, text };
+  const v: CoverVerdict = { ...a, filled: a.designed, text };
   if (a.designed) v.designed = !text && (await differs(canvas, own, paper, doc, tone));
   return v;
 }
 
 /** Is page 1 something else than the paper the book is printed on? */
-async function differs(canvas, own, paper, doc, tone) {
+async function differs(canvas: HTMLCanvasElement, own: LabColor, paper: boolean, doc: PdfDocLike | null | undefined, tone: string | null): Promise<boolean> {
   const N = doc ? doc.numPages : 0;
-  const inside = [];
+  const inside: LabColor[] = [];
   let least = Infinity;
   // (the middle of the book says it mostly; its first leaves are as browned as a title page)
-  const some = [0.5 * N, 5, 0.35 * N, 7, 0.65 * N].map(Math.round).filter((n) => n > 1 && n <= N);
-  for (const n of new Set(some.length ? some : N > 1 ? [N] : [])) {
-    const page = await doc.getPage(n);
-    const { width, height } = page.getViewport({ scale: 1 });
-    const c = await renderPageToCanvas(doc, n, 240, Math.max(8, Math.round((240 * height) / width)));
-    const g = groundOf(c);
-    c.width = c.height = 1;
-    const d = apart(own, g);
-    // (one of the first leaves may be a coloured endpaper, or another wrapper: only the book's own paper counts)
-    if (inside.length && n < 0.2 * N && inside.every((q) => apart(q, g) > 20)) continue;
-    if (d < SAME) return !doc || !(await isPicture(doc, n)) ? pictured(canvas, own) : false;
-    inside.push(g);
-    least = Math.min(least, d);
-    if (!paper && d > 30) return true; // (cloth, leather: no need to look further)
+  if (doc) {
+    const some = [0.5 * N, 5, 0.35 * N, 7, 0.65 * N].map(Math.round).filter((n) => n > 1 && n <= N);
+    for (const n of new Set(some.length ? some : N > 1 ? [N] : [])) {
+      const page = await doc.getPage(n);
+      const { width, height } = page.getViewport({ scale: 1 });
+      const c = await renderPageToCanvas(doc, n, 240, Math.max(8, Math.round((240 * height) / width))) as HTMLCanvasElement;
+      const g = groundOf(c);
+      c.width = c.height = 1;
+      const d = apart(own, g);
+      // (one of the first leaves may be a coloured endpaper, or another wrapper: only the book's own paper counts)
+      if (inside.length && n < 0.2 * N && inside.every((q) => apart(q, g) > 20)) continue;
+      if (d < SAME) return !doc || !(await isPicture(doc, n)) ? pictured(canvas, own) : false;
+      inside.push(g);
+      least = Math.min(least, d);
+      if (!paper && d > 30) return true; // (cloth, leather: no need to look further)
+    }
   }
   if (!inside.length && tone) {
-    const g = lab(...[1, 3, 5].map((i) => parseInt(tone.slice(i, i + 2), 16)));
+    const [r, g0, b] = [1, 3, 5].map((i) => parseInt(tone.slice(i, i + 2), 16));
+    const g = lab(r, g0, b);
     least = apart(own, g);
     if (least < SAME) return false;
     inside.push(g);
@@ -284,7 +325,7 @@ async function differs(canvas, own, paper, doc, tone) {
 }
 
 /** A typeset book's white first page: is a picture over nearly half of it? */
-function pictured(canvas, own) {
+function pictured(canvas: HTMLCanvasElement, own: LabColor): boolean {
   const { w, h, px } = shrunk(canvas, 48);
   let n = 0;
   for (let o = 0; o < 3 * w * h; o += 3) if (apart(lab(px[o], px[o + 1], px[o + 2]), own) > 25) n++;
@@ -299,40 +340,40 @@ const SOME = 14; // pages in a row, in two places: enough to tell
  * pages, so where those stand says it. Without any: in a scan page 2 is the cover's back; another PDF goes on with its
  * title page.
  */
-export async function coverCut(doc) {
+export async function coverCut(doc: PdfDocLike): Promise<number> {
   const N = doc.numPages;
   if (N < 3) return N;
-  const votes = [0, 0]; // odd numbers stand on the PDF's odd pages, on its even ones
-  const labels = await pdfNames(doc);
-  if (labels) labels.forEach((x, i) => /^\d+$/.test(x) && votes[(i + 1 - x) & 1]++);
+  const votes: [number, number] = [0, 0]; // odd numbers stand on the PDF's odd pages, on its even ones
+  const labels = (await pdfNames(doc)) as string[] | null;
+  if (labels) labels.forEach((x, i) => /^\d+$/.test(x) && votes[(i + 1 - Number(x)) & 1]++);
   if (votes[0] === votes[1])
     for (const place of [0.35, 0.65]) {
       const a = Math.max(0, Math.min(N - SOME, Math.round(place * N)));
-      const texts = [];
-      for (let n = a + 1; n <= Math.min(N, a + SOME); n++) texts.push((await readPage(doc, n)).str);
-      const runs = printedNumbers(texts);
-      if (runs) for (const [, o] of runs.length ? runs : [[1, 0]]) if (o != null) votes[(a + o) & 1]++;
+      const texts: string[] = [];
+      for (let n = a + 1; n <= Math.min(N, a + SOME); n++) texts.push(((await readPage(doc, n)) as { str: string }).str);
+      const runs = printedNumbers(texts) as [number, number | null][] | null;
+      if (runs) for (const [, o] of runs.length ? runs : [[1, 0] as [number, number]]) if (o != null) votes[(a + o) & 1]++;
     }
   if (votes[0] !== votes[1]) return votes[0] > votes[1] ? 3 : 2;
   return (await isPicture(doc, Math.ceil(N / 2))) ? 3 : 2;
 }
 
 /** Is page n a picture of a page (a scan)? One image over most of it, that is. */
-async function isPicture(doc, n) {
+async function isPicture(doc: PdfDocLike, n: number): Promise<boolean> {
   const page = await doc.getPage(n);
   const [x0, y0, x1, y1] = page.view;
   const { fnArray, argsArray } = await page.getOperatorList();
-  let m = [1, 0, 0, 1, 0, 0];
-  const saved = [];
+  let m: number[] = [1, 0, 0, 1, 0, 0];
+  const saved: number[][] = [];
   for (let i = 0; i < fnArray.length; i++) {
     const op = fnArray[i];
     const a = argsArray[i];
     if (op === OPS.save) saved.push(m);
     else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) m = saved.pop() || m;
-    else if (op === OPS.transform) m = Util.transform(m, a);
+    else if (op === OPS.transform) m = Util.transform(m, a as number[]);
     else if (op === OPS.paintFormXObjectBegin) {
       saved.push(m);
-      if (a && a[0]) m = Util.transform(m, a[0]);
+      if (Array.isArray(a) && a[0]) m = Util.transform(m, a[0] as number[]);
     } else if (op === OPS.paintImageXObject || op === OPS.paintImageMaskXObject || op === OPS.paintInlineImageXObject) {
       if (Math.abs(m[0] * m[3] - m[1] * m[2]) > 0.6 * (x1 - x0) * (y1 - y0)) return true;
     }

@@ -11,26 +11,80 @@ import * as THREE from 'three';
 import { COMMON } from './bookmats.js';
 import { RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
 import { roomUniforms, ROOM_GLSL } from './room.ts';
-import { roomLight, ROOM_LIGHT_GLSL, OPEN } from './roomlight.ts';
+import { roomLight, ROOM_LIGHT_GLSL, OPEN, type GateUniforms } from './roomlight.ts';
 
-export const BINDINGS = {
+export type BindingKind = 'cloth' | 'leather';
+
+export interface BindingDef {
+  label: string;
+  tile: number;
+  height: number;
+  relief: number;
+  tone: number;
+  rough: number;
+  gloss: number;
+  fuzz: number;
+  wear: number;
+}
+
+export interface LookWithMaterial {
+  material?: string;
+  [key: string]: unknown;
+}
+
+export interface BindingMapEntry {
+  map: THREE.IUniform<THREE.Texture>;
+  tile: number;
+}
+
+export interface GroundUniforms {
+  tShare: THREE.IUniform<unknown>;
+  tMirror: THREE.IUniform<unknown>;
+  levels: THREE.IUniform<unknown>;
+  ground: THREE.IUniform<unknown>;
+  lips: THREE.IUniform<unknown>;
+}
+
+export interface MakeSkinOptions {
+  binding?: BindingKind | null;
+  color?: THREE.ColorRepresentation;
+  map?: THREE.Texture | null;
+  stamped?: boolean;
+  repeat?: [number, number];
+  face?: [number, number];
+  rough?: number;
+  gloss?: number;
+  metal?: number;
+  wear?: boolean;
+  tinted?: boolean;
+  opacity?: number;
+  gates?: GateUniforms;
+  ground?: GroundUniforms | null;
+  byThePage?: boolean;
+  part?: number;
+  block?: boolean;
+}
+
+export const BINDINGS: Record<BindingKind, BindingDef> = {
   // tile, height: as bindings.py printed them (cm); relief, how much of its slope shows; tone, of its own colour;
   // rough; gloss, of what it mirrors; fuzz, the soft light on its fibres seen from the side; wear, along the edges
   cloth: { label: 'Cloth', tile: 5.4, height: 0.01942, relief: 0.8, tone: 1.5, rough: 0.72, gloss: 0.55, fuzz: 0.3, wear: 0.3 },
   leather: { label: 'Leather', tile: 6, height: 0.01647, relief: 1.05, tone: 1.05, rough: 0.37, gloss: 1, fuzz: 0, wear: 0.4 },
 };
-export const bindingKind = (look) => (look && BINDINGS[look.material] ? look.material : 'cloth');
+const isBindingKind = (k: unknown): k is BindingKind => typeof k === 'string' && Object.prototype.hasOwnProperty.call(BINDINGS, k);
+
+export const bindingKind = (look?: LookWithMaterial | null): BindingKind => (look && isBindingKind(look.material) ? look.material : 'cloth');
 
 /** What new books are bound in (the last "use for all books" choice). */
-export function defaultBinding() {
+export function defaultBinding(): BindingKind {
   try {
     const k = localStorage.getItem('folio.binding');
-    return BINDINGS[k] ? k : 'cloth';
+    return isBindingKind(k) ? k : 'cloth';
   } catch {
     return 'cloth';
   }
 }
-export function setDefaultBinding(kind) {
+export function setDefaultBinding(kind: BindingKind | string): void {
   try {
     localStorage.setItem('folio.binding', kind);
   } catch {
@@ -40,7 +94,7 @@ export function setDefaultBinding(kind) {
 
 // ------------------------------------------------------------------ the surfaces
 const SLOPE = 1.5; // the slope a full step of the map stands for
-const one = (rgba, srgb = false) => {
+const one = (rgba: number[], srgb = false): THREE.DataTexture => {
   const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
@@ -48,25 +102,27 @@ const one = (rgba, srgb = false) => {
 };
 const LEVEL = one([128, 128, 128, 128]);
 const BLANK = one([255, 255, 255, 0], true);
-const maps = {};
-for (const [k, B] of Object.entries(BINDINGS)) maps[k] = { map: { value: LEVEL }, tile: B.tile };
+const maps: Record<BindingKind, BindingMapEntry> = {
+  cloth: { map: { value: LEVEL }, tile: BINDINGS.cloth.tile },
+  leather: { map: { value: LEVEL }, tile: BINDINGS.leather.tile },
+};
 /** A binding's surface: { map: { value: slope (rg), tone (b), height (a) }, tile (cm) }; the map arrives later. */
-export const bindingMaps = (look) => maps[bindingKind(look)];
+export const bindingMaps = (look?: LookWithMaterial | null): BindingMapEntry => maps[bindingKind(look)];
 
 /** Load the surfaces and work out their slopes; `ready` when each is there. */
-export async function loadBindings(renderer, ready) {
+export async function loadBindings(renderer: THREE.WebGLRenderer, ready?: () => void): Promise<void> {
   const cam = new THREE.Camera();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   await Promise.all(
-    Object.entries(BINDINGS).map(async ([k, B]) => {
+    (Object.entries(BINDINGS) as [BindingKind, BindingDef][]).map(async ([k, B]) => {
       const src = await new THREE.TextureLoader().loadAsync(`assets/bindings/${k}.webp`).catch(() => null);
       if (!src) return; // (they stay smooth)
       src.minFilter = src.magFilter = THREE.NearestFilter;
       src.generateMipmaps = false;
-      const n = src.image.width;
+      const n = (src.image as HTMLImageElement).width;
       const to = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
-      quad.material = new THREE.ShaderMaterial({
+      const mat = new THREE.ShaderMaterial({
         uniforms: { src: { value: src }, k: { value: (B.height * n) / (2 * B.tile) / SLOPE }, px: { value: 1 / n } },
         vertexShader: 'varying vec2 u;\nvoid main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         fragmentShader: `uniform sampler2D src;
@@ -81,11 +137,12 @@ void main() {
         depthTest: false,
         depthWrite: false,
       });
+      quad.material = mat;
       const was = renderer.getRenderTarget();
       renderer.setRenderTarget(to);
       renderer.render(quad, cam);
       renderer.setRenderTarget(was);
-      quad.material.dispose();
+      mat.dispose();
       src.dispose();
       maps[k].map.value = to.texture;
       if (ready) ready();
@@ -331,8 +388,8 @@ void main() {
  * @param block    the page block's edges, browned and soiled
  * @param byThePage it lies on the open book: beside a lamp the eye adjusts to it as to the page
  */
-export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false } = {}) {
-  const u = {
+export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped = false, repeat = [1, 1], face = [16, 24], rough = 0.8, gloss = 0.6, metal = 0, wear = false, tinted = false, opacity = 1, gates = OPEN, ground = null, byThePage = false, part = -1, block = false }: MakeSkinOptions = {}): THREE.ShaderMaterial {
+  const u: Record<string, THREE.IUniform<unknown>> = {
     ...roomUniforms,
     ...roomLight,
     ...gates,
@@ -358,20 +415,23 @@ export function makeSkin({ binding = null, color = 0xffffff, map = null, stamped
 }
 
 /** Put a material into cloth or leather. */
-export function setBindingKind(m, kind) {
+export function setBindingKind(m: THREE.ShaderMaterial, kind: BindingKind): void {
   if (m.userData.kind === kind) return;
   m.userData.kind = kind;
   const B = BINDINGS[kind];
   const u = m.uniforms;
   u.skin = maps[kind].map; // (shared: it fills in when the picture has arrived)
   u.tile.value = B.tile;
-  u.feel.value.set(B.relief, B.tone, B.rough, B.gloss);
-  u.more.value.set(B.fuzz, m.userData.wear ? B.wear : 0, 0);
+  (u.feel.value as THREE.Vector4).set(B.relief, B.tone, B.rough, B.gloss);
+  (u.more.value as THREE.Vector3).set(B.fuzz, m.userData.wear ? B.wear : 0, 0);
   if (u.leather) u.leather.value = kind === 'leather' ? 1 : 0;
 }
 
 /** Set (or clear) the artwork of a material. */
-export function setBindingArt(m, tex) {
+export function setBindingArt(m: THREE.ShaderMaterial, tex: THREE.Texture | null): void {
   m.uniforms.art.value = tex || BLANK;
-  if (tex && tex.image) m.uniforms.artPx.value.set(1 / tex.image.width, 1 / tex.image.height);
+  if (tex && tex.image) {
+    const img = tex.image as { width: number; height: number };
+    (m.uniforms.artPx.value as THREE.Vector2).set(1 / img.width, 1 / img.height);
+  }
 }

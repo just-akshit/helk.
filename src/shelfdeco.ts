@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { FONTS } from './textures.ts';
-import { makeSkin } from './binding.js';
+import { makeSkin } from './binding.ts';
 import { pictureFrom } from './bookmats.js';
 
 export type PlankStyle = 'none' | 'painted' | 'oak' | 'glass';

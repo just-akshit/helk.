@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { ageBookMaterials, BookModel, bookDims, makeBookMaterials, restyleBookMaterials, SHELF_SCALE } from './book3d.js';
-import { makeSkin, setBindingArt } from './binding.js';
+import { makeSkin, setBindingArt } from './binding.ts';
 import { GATES } from './roomlight.ts';
 import { PAGE_EDGE } from './bookmats.js';
 import { seedOf } from './years.js';

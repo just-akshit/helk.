@@ -3,7 +3,7 @@
 // edge so they don't hide one another; tapping one twice goes to its page.
 
 import * as THREE from 'three';
-import { makeSkin } from './binding.js';
+import { makeSkin } from './binding.ts';
 import { fromOf, leavesOf, pageOf } from './leaves.ts';
 import { Numbers } from './text.js';
 

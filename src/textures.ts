@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { hash01, rng, clamp } from './anim.ts';
-import { defaultBinding } from './binding.js';
+import { defaultBinding } from './binding.ts';
 
 export const FONTS = {
   caps: '"Folio Caps", "Folio Serif", Georgia, serif',

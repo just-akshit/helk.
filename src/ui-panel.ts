@@ -1,10 +1,10 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.ts';
-import { loadShelves, saveShelves, sectionsOf } from './arrange.js';
+import { loadShelves, saveShelves, sectionsOf } from './arrange.ts';
 import { fromOf, pageOf, readTo } from './leaves.ts';
-import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
-import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
+import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.ts';
+import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.ts';
 import { SPINES } from './stamping.js';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.ts';

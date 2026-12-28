@@ -10,7 +10,7 @@ import { Stage } from './stage.js';
 import { LampShow } from './lampshow.js';
 import { Titles } from './titles.ts';
 import { edgesPicture } from './bookmats.js';
-import { loadBindings, setDefaultBinding } from './binding.js';
+import { loadBindings, setDefaultBinding } from './binding.ts';
 import { restyleBookMaterials } from './book3d.js';
 import { UI } from './ui.ts';
 import { Loupe } from './loupe.ts';
@@ -20,12 +20,12 @@ import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './li
 import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
 import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
-import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
-import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
+import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
+import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.ts';
 import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.ts';
 import { PaperMaps } from './papermaps.ts';
 import { resetBook } from './textbook.js';
-import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
+import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.ts';
 import { clamp, lerp } from './anim.ts';
 
 const DEG = Math.PI / 180;
