@@ -19,7 +19,7 @@ const waiting = new Map();
 function ask(msg, step = null) {
   clearTimeout(rest);
   if (!worker) {
-    worker = new Worker(new URL('./type/worker.js', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./type/worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = async ({ data }) => {
       if (data.picture) {
         const got = await unpack(data.bytes, data.type).catch(() => null);

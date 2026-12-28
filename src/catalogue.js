@@ -29,7 +29,7 @@ const waiting = new Map();
 /** In the lists that came with the app: { total, lost, langs: [[code, n]], rows } */
 export function search(q) {
   if (!worker) {
-    worker = new Worker(new URL('./catalogue-worker.js', import.meta.url), { type: 'module' });
+    worker = new Worker(new URL('./catalogue-worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = ({ data }) => {
       const done = waiting.get(data.id);
       waiting.delete(data.id);

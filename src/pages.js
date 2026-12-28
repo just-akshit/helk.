@@ -6,7 +6,7 @@ import { canvasToBlob, innerMargin, innerOf, marginTone, PAINTS_ITSELF, openBook
 import { firstInside, onRight } from './leaves.ts';
 import * as pagestore from './pagestore.ts';
 import * as store from './store.js';
-import { Painter } from './painter.js';
+import { Painter } from './painter.ts';
 
 const HEAVY = 330; // a page that takes longer than this (ms) is worth keeping
 const FINER = 1.6; // a page's image against its size on the screen

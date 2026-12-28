@@ -1,15 +1,50 @@
 // The catalogue's own lists (assets/catalogue, made by tools/catalogue/build.py), and the search in them: all of it on the device.
 //   in:  { id, words, lib, lang, from, many }     out: { id, total, rows: [{ lib, title, author, lang, key, more }], langs: [[code, how many]] }
 
-const LISTS = ['standard', 'gutenberg', 'idealism', 'perseus', 'greeklibrary', 'eulogikon'];
-// (of two that fit equally well: the one that is set with more care, or proofread)
-const FIRST = { standard: 6, gutenberg: 4, idealism: 4, perseus: 3, eulogikon: 2, greeklibrary: 1 };
-const lists = new Map();
+type ListName = 'standard' | 'gutenberg' | 'idealism' | 'perseus' | 'greeklibrary' | 'eulogikon';
 
-const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670ʼ’'`]/g, '').toLowerCase().replace(/ς/g, 'σ').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ø/g, 'o').replace(/ł/g, 'l');
+interface CatalogueList {
+  name: ListName;
+  lines: string[];
+  flat: string[];
+}
+
+interface CatalogueRow {
+  lib: ListName;
+  title: string;
+  author: string;
+  lang: string;
+  key: string;
+  more: string;
+}
+
+interface CatalogueGroup {
+  lib: ListName;
+  total: number;
+  rows: CatalogueRow[];
+}
+
+interface SearchRequest {
+  id: number;
+  words: string;
+  lib?: ListName;
+  lang?: string;
+  from?: number;
+  many?: number;
+  mine?: string[];
+}
+
+type Hit = [number, ListName, string[], number];
+
+const LISTS: ListName[] = ['standard', 'gutenberg', 'idealism', 'perseus', 'greeklibrary', 'eulogikon'];
+// (of two that fit equally well: the one that is set with more care, or proofread)
+const FIRST: Record<ListName, number> = { standard: 6, gutenberg: 4, idealism: 4, perseus: 3, eulogikon: 2, greeklibrary: 1 };
+const lists = new Map<ListName, Promise<CatalogueList>>();
+
+const fold = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670ʼ’'`]/g, '').toLowerCase().replace(/ς/g, 'σ').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ø/g, 'o').replace(/ł/g, 'l');
 
 /** A list: its lines, and the same folded. */
-function open(name) {
+function open(name: ListName): Promise<CatalogueList> {
   if (!lists.has(name))
     lists.set(name, fetch(new URL(`../assets/catalogue/${name}.txt`, import.meta.url)).then(async (r) => {
       if (!r.ok) throw new Error(`${name}: ${r.status}`);
@@ -19,11 +54,11 @@ function open(name) {
       if (flat.length !== lines.length) throw new Error(name);
       return { name, lines, flat };
     }).catch((e) => (lists.delete(name), Promise.reject(e))));
-  return lists.get(name);
+  return lists.get(name)!;
 }
 
 /** How well a line fits: 0, not at all. */
-function fits(flat, words, whole) {
+function fits(flat: string, words: string[], whole: string): number {
   let sum = 1;
   const t = flat.indexOf('\t');
   const a = flat.indexOf('\t', t + 1);
@@ -48,13 +83,15 @@ function fits(flat, words, whole) {
   return sum - Math.min(8, title.length / 25);
 }
 
-self.onmessage = async ({ data: { id, words, lib, lang, from = 0, many = 60, mine = [] } }) => {
+const scope = self as unknown as DedicatedWorkerGlobalScope;
+
+scope.onmessage = async ({ data: { id, words, lib, lang, from = 0, many = 60, mine = [] } }: MessageEvent<SearchRequest>) => {
   const want = fold(words).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const whole = want.join(' ');
   const names = lib ? [lib] : LISTS;
   const got = await Promise.allSettled(names.map(open));
-  const hits = [];
-  const langs = new Map();
+  const hits: Hit[] = [];
+  const langs = new Map<string, number>();
   for (const g of got) {
     if (g.status !== 'fulfilled') continue;
     const { name, lines, flat } = g.value;
@@ -68,16 +105,16 @@ self.onmessage = async ({ data: { id, words, lib, lang, from = 0, many = 60, min
     }
   }
   hits.sort((a, b) => b[0] - a[0]);
-  const row = ([, name, lines, i]) => {
+  const row = ([, name, lines, i]: Hit): CatalogueRow => {
     const [title, author, l, key, more] = lines[i].split('\t');
     return { lib: name, title, author, lang: l, key, more: more || '' };
   };
   // (all of them: the best of each)
-  const groups = lib ? null : [...new Set(hits.map((h) => h[1]))].map((name) => {
+  const groups: CatalogueGroup[] | null = lib ? null : [...new Set(hits.map((h) => h[1]))].map((name) => {
     const its = hits.filter((h) => h[1] === name);
     return { lib: name, total: its.length, rows: its.slice(0, many).map(row) };
   });
-  self.postMessage({
+  scope.postMessage({
     id,
     total: hits.length,
     lost: got.every((g) => g.status !== 'fulfilled'),
