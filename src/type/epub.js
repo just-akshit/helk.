@@ -4,7 +4,7 @@
 // txt.js.
 
 import { I, B, SC, SUP, SUB, WIDE } from './faces.js';
-import { unzip, parse, parseCss, Styles, one, all, walk, textOf } from './markup.js';
+import { unzip, parse, parseCss, Styles, one, all, walk, textOf } from './markup.ts';
 import { free, isChapter, open, quoted, tongue, declared, NAMES } from './txt.js';
 import { asPlay, asStage, namesIn } from './plays.js';
 import { counted } from './prose.js';

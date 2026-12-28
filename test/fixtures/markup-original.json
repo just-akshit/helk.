@@ -1,0 +1,336 @@
+[
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": []
+    },
+    "text": "",
+    "tags": []
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "t": "é Α 🙂 &unknown;"
+        }
+      ]
+    },
+    "text": "é Α 🙂 &unknown;",
+    "tags": []
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "p",
+          "a": {
+            "id": "first"
+          },
+          "kids": [
+            {
+              "t": "one"
+            }
+          ]
+        },
+        {
+          "tag": "p",
+          "a": {},
+          "kids": [
+            {
+              "t": "two"
+            },
+            {
+              "tag": "br",
+              "a": {},
+              "kids": []
+            },
+            {
+              "t": "three"
+            },
+            {
+              "tag": "li",
+              "a": {},
+              "kids": [
+                {
+                  "t": "a"
+                }
+              ]
+            },
+            {
+              "tag": "li",
+              "a": {},
+              "kids": [
+                {
+                  "t": "b"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "text": "onetwo threeab",
+    "tags": [
+      "p",
+      "p",
+      "br",
+      "li",
+      "li"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "tei",
+          "a": {},
+          "kids": [
+            {
+              "tag": "text",
+              "a": {},
+              "kids": [
+                {
+                  "tag": "p",
+                  "a": {
+                    "n": "1>0"
+                  },
+                  "kids": [
+                    {
+                      "t": "A"
+                    },
+                    {
+                      "tag": "hi",
+                      "a": {},
+                      "kids": [
+                        {
+                          "t": "B"
+                        }
+                      ]
+                    },
+                    {
+                      "t": "C"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "text": "ABC",
+    "tags": [
+      "tei",
+      "text",
+      "p",
+      "hi"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "div",
+          "a": {},
+          "kids": [
+            {
+              "t": "<raw>&amp;"
+            },
+            {
+              "tag": "img",
+              "a": {
+                "src": "a"
+              },
+              "kids": []
+            },
+            {
+              "tag": "span",
+              "a": {},
+              "kids": []
+            }
+          ]
+        }
+      ]
+    },
+    "text": "<raw>&amp;",
+    "tags": [
+      "div",
+      "img",
+      "span"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "div",
+          "a": {},
+          "kids": [
+            {
+              "tag": "b",
+              "a": {},
+              "kids": [
+                {
+                  "t": "nested"
+                },
+                {
+                  "tag": "i",
+                  "a": {},
+                  "kids": [
+                    {
+                      "t": "italic"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "t": "tail"
+            }
+          ]
+        }
+      ]
+    },
+    "text": "nesteditalictail",
+    "tags": [
+      "div",
+      "b",
+      "i"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "p",
+          "a": {},
+          "kids": []
+        }
+      ]
+    },
+    "text": "",
+    "tags": [
+      "p"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": []
+    },
+    "text": "",
+    "tags": []
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "t": "unfinished"
+        }
+      ]
+    },
+    "text": "unfinished",
+    "tags": []
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "style",
+          "a": {},
+          "kids": [
+            {
+              "t": "p > b { font-weight: bold; }"
+            }
+          ]
+        },
+        {
+          "tag": "script",
+          "a": {},
+          "kids": [
+            {
+              "t": "a < b &amp;"
+            }
+          ]
+        },
+        {
+          "tag": "p",
+          "a": {},
+          "kids": [
+            {
+              "t": "end"
+            }
+          ]
+        }
+      ]
+    },
+    "text": "p > b { font-weight: bold; }a < b &amp;end",
+    "tags": [
+      "style",
+      "script",
+      "p"
+    ]
+  },
+  {
+    "tree": {
+      "tag": "#",
+      "a": {},
+      "kids": [
+        {
+          "tag": "section",
+          "a": {
+            "class": "outer"
+          },
+          "kids": [
+            {
+              "tag": "p",
+              "a": {
+                "class": "verse hot",
+                "id": "target",
+                "style": "font-style: italic",
+                "align": "right"
+              },
+              "kids": [
+                {
+                  "t": "Grüße"
+                },
+                {
+                  "tag": "br",
+                  "a": {},
+                  "kids": []
+                },
+                {
+                  "t": "世界"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "text": "Grüße 世界",
+    "tags": [
+      "section",
+      "p",
+      "br"
+    ]
+  }
+]

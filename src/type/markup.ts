@@ -3,10 +3,32 @@
 
 import { decodeText } from './letterset.js';
 
+export interface MarkupText {
+  t: string;
+  up: MarkupElement;
+  tag?: undefined;
+  kids?: undefined;
+}
+export interface MarkupElement {
+  tag: string;
+  a: Record<string, string>;
+  kids: MarkupNode[];
+  up: MarkupElement | null;
+  t?: undefined;
+  cls?: string[];
+  css?: Record<string, string>;
+}
+export type MarkupNode = MarkupElement | MarkupText;
+export interface CssPart { tag: string; cls: string[]; id: string | undefined }
+export interface CssRule { parts: CssPart[]; set: Record<string, string>; w: number }
+interface OrderedRule extends CssRule { n: number }
+interface ZipEntry { how: number; size: number; at: number }
+
+
 const utf8 = new TextDecoder();
 
 /** The words of a page: as it says itself that it is written, or, where it doesn't, as it turns out to be. */
-function worded(b) {
+function worded(b: Uint8Array<ArrayBuffer>) {
   const said = /(?:encoding|charset)\s*=\s*["']?\s*([\w-]+)/i.exec(String.fromCharCode(...b.subarray(0, 700)));
   if (b[0] === 0xff || b[0] === 0xfe) return decodeText(b);
   try {
@@ -24,12 +46,12 @@ function worded(b) {
 }
 
 /** The files in a zip: { names, read(name) → bytes, text(name) }. */
-export function unzip(bytes) {
+export function unzip(bytes: Uint8Array<ArrayBuffer>) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.length - 22;
   while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
   if (end < 0) throw new Error('not a zip');
-  const files = new Map();
+  const files = new Map<string, ZipEntry>();
   let at = v.getUint32(end + 16, true);
   for (let i = v.getUint16(end + 10, true); i > 0 && at + 46 <= bytes.length && v.getUint32(at, true) === 0x02014b50; i--) {
     const [n, x, c] = [v.getUint16(at + 28, true), v.getUint16(at + 30, true), v.getUint16(at + 32, true)];
@@ -38,8 +60,8 @@ export function unzip(bytes) {
     at += 46 + n + x + c;
   }
   const lower = new Map([...files.keys()].map((k) => [k.toLowerCase(), k]));
-  const read = async (name) => {
-    const f = files.get(name) || files.get(lower.get(name.toLowerCase()));
+  const read = async (name: string) => {
+    const f = files.get(name) || files.get(lower.get(name.toLowerCase())!);
     if (!f) return null;
     const from = f.at + 30 + v.getUint16(f.at + 26, true) + v.getUint16(f.at + 28, true);
     const raw = bytes.subarray(from, from + f.size);
@@ -47,16 +69,16 @@ export function unzip(bytes) {
     if (f.how !== 8) throw new Error('packed in an unknown way');
     return new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
   };
-  return { names: [...files.keys()], size: (n) => (files.has(n) ? files.get(n).size : 0), read, text: async (n) => { const b = await read(n); return b && worded(b); } };
+  return { names: [...files.keys()], size: (n: string) => (files.has(n) ? files.get(n)!.size : 0), read, text: async (n: string) => { const b = await read(n); return b && worded(b); } };
 }
 
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', sbquo: '‚', bdquo: '„', hellip: '…', shy: '\u00ad', copy: '©', reg: '®', deg: '°', sect: '§', para: '¶', middot: '·', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›', dagger: '†', Dagger: '‡', bull: '•', times: '×', divide: '÷', plusmn: '±', frac12: '½', frac14: '¼', frac34: '¾', prime: '′', Prime: '″', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '', zwj: '', iexcl: '¡', iquest: '¿', cent: '¢', pound: '£', yen: '¥', euro: '€', trade: '™', szlig: 'ß', AElig: 'Æ', aelig: 'æ', OElig: 'Œ', oelig: 'œ', Oslash: 'Ø', oslash: 'ø', Aring: 'Å', aring: 'å', Ccedil: 'Ç', ccedil: 'ç', ETH: 'Ð', eth: 'ð', THORN: 'Þ', thorn: 'þ', ordf: 'ª', ordm: 'º', micro: 'µ', not: '¬', acute: '´', cedil: '¸', uml: '¨', macr: '¯' };
-const MARK = { grave: '\u0300', acute: '\u0301', circ: '\u0302', tilde: '\u0303', uml: '\u0308' };
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', mdash: '—', ndash: '–', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', sbquo: '‚', bdquo: '„', hellip: '…', shy: '\u00ad', copy: '©', reg: '®', deg: '°', sect: '§', para: '¶', middot: '·', laquo: '«', raquo: '»', lsaquo: '‹', rsaquo: '›', dagger: '†', Dagger: '‡', bull: '•', times: '×', divide: '÷', plusmn: '±', frac12: '½', frac14: '¼', frac34: '¾', prime: '′', Prime: '″', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '', zwj: '', iexcl: '¡', iquest: '¿', cent: '¢', pound: '£', yen: '¥', euro: '€', trade: '™', szlig: 'ß', AElig: 'Æ', aelig: 'æ', OElig: 'Œ', oelig: 'œ', Oslash: 'Ø', oslash: 'ø', Aring: 'Å', aring: 'å', Ccedil: 'Ç', ccedil: 'ç', ETH: 'Ð', eth: 'ð', THORN: 'Þ', thorn: 'þ', ordf: 'ª', ordm: 'º', micro: 'µ', not: '¬', acute: '´', cedil: '¸', uml: '¨', macr: '¯' };
+const MARK: Record<string, string> = { grave: '\u0300', acute: '\u0301', circ: '\u0302', tilde: '\u0303', uml: '\u0308' };
 const GREEK = 'Alpha Beta Gamma Delta Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho _ Sigma Tau Upsilon Phi Chi Psi Omega'.split(' ');
-export function plain(s) {
+export function plain(s: string): string {
   return s.indexOf('&') < 0
     ? s
-    : s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m, e) => {
+    : s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (m: string, e: string) => {
         if (e[0] === '#') {
           const c = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1);
           return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : '';
@@ -77,9 +99,9 @@ const RAW = new Set(['script', 'style']);
 export const NO_LETTER = /[\x00-\x08\x0b\x0e-\x1f\x7f]/g;
 
 /** XML or HTML as a tree: { tag, a (attributes), kids, up }, text as { t }. Tags without their prefix, in small letters. */
-export function parse(src) {
+export function parse(src: string): MarkupElement {
   src = src.replace(NO_LETTER, '').normalize('NFC');
-  const root = { tag: '#', a: {}, kids: [], up: null };
+  const root: MarkupElement = { tag: '#', a: {}, kids: [], up: null };
   let at = root;
   let i = 0;
   const n = src.length;
@@ -123,7 +145,7 @@ export function parse(src) {
     i = e + 1;
     if (s[0] === '/') {
       const tag = s.slice(1).trim().toLowerCase().replace(/^.*:/, '');
-      let up = at;
+      let up: MarkupElement | null = at;
       while (up && up.tag !== tag) up = up.up;
       if (up && up.up) at = up.up;
       continue;
@@ -131,12 +153,12 @@ export function parse(src) {
     const m = s.match(/^([^\s/>]+)/);
     if (!m) continue;
     const tag = m[1].toLowerCase().replace(/^.*:/, '');
-    const a = {};
+    const a: Record<string, string> = {};
     for (const x of s.slice(m[1].length).matchAll(/([^\s=/]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) a[x[1].toLowerCase()] = plain(x[2] ?? x[3] ?? x[4] ?? '');
-    const node = { tag, a, kids: [], up: at };
+    const node: MarkupElement = { tag, a, kids: [], up: at };
     // (HTML leaves some ends out)
     if ((tag === 'p' || tag === 'li') && at.tag === tag) {
-      at = at.up;
+      at = at.up!;
       node.up = at;
     }
     at.kids.push(node);
@@ -153,7 +175,7 @@ export function parse(src) {
   return root;
 }
 
-export function* walk(node) {
+export function* walk(node: MarkupNode): Generator<MarkupElement> {
   for (const k of node.kids || []) {
     if (k.tag) {
       yield k;
@@ -161,12 +183,12 @@ export function* walk(node) {
     }
   }
 }
-export const all = (node, tag) => [...walk(node)].filter((k) => k.tag === tag);
-export const one = (node, tag) => {
+export const all = (node: MarkupNode, tag: string) => [...walk(node)].filter((k) => k.tag === tag);
+export const one = (node: MarkupNode, tag: string) => {
   for (const k of walk(node)) if (k.tag === tag) return k;
   return null;
 };
-export function textOf(node) {
+export function textOf(node: MarkupNode): string {
   if (node.t !== undefined) return node.t;
   let s = '';
   for (const k of node.kids) s += k.tag === 'br' ? ' ' : textOf(k);
@@ -175,13 +197,13 @@ export function textOf(node) {
 
 const WANT = /^(font-style|font-weight|font-variant|font-variant-caps|text-align|text-indent|margin|margin-left|margin-top|display|letter-spacing|vertical-align|text-transform|page-break-before|break-before|font-size)$/;
 /** The rules of a style sheet that say something about how text is set: [{ parts: [{ tag, cls, id }], set, w }]. */
-export function parseCss(src) {
-  const out = [];
+export function parseCss(src: string): CssRule[] {
+  const out: CssRule[] = [];
   const s = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:import|charset|namespace)[^;]*;/g, '').replace(/@(?:font-face|page)[^{]*\{[^}]*\}/g, '');
   const re = /([^{}]+)\{([^{}]*)\}/g;
   let m;
   while ((m = re.exec(s))) {
-    const set = {};
+    const set: Record<string, string> = {};
     for (const d of m[2].split(';')) {
       const k = d.indexOf(':');
       if (k < 0) continue;
@@ -201,37 +223,39 @@ export function parseCss(src) {
 
 /** What the sheets say about one element (not what it has from those around it). */
 export class Styles {
+  declare byKey: Map<string, OrderedRule[]>;
+  declare n: number;
   constructor() {
     this.byKey = new Map();
     this.n = 0;
   }
-  add(rules) {
+  add(rules: CssRule[]) {
     for (const r of rules) {
       const l = r.parts[r.parts.length - 1];
       const key = l.id ? '#' + l.id : l.cls.length ? '.' + l.cls[0] : l.tag;
       if (!this.byKey.has(key)) this.byKey.set(key, []);
-      this.byKey.get(key).push({ ...r, n: this.n++ });
+      this.byKey.get(key)!.push({ ...r, n: this.n++ });
     }
   }
-  of(node) {
+  of(node: MarkupElement): Record<string, string> {
     if (node.css) return node.css;
     const cls = node.cls || (node.cls = (node.a.class || '').split(/\s+/).filter(Boolean));
-    const hits = [];
-    const look = (key) => {
+    const hits: OrderedRule[] = [];
+    const look = (key: string) => {
       for (const r of this.byKey.get(key) || []) if (fits(node, r.parts)) hits.push(r);
     };
     look(node.tag);
     for (const c of cls) look('.' + c);
     if (node.a.id) look('#' + node.a.id);
     hits.sort((a, b) => a.w - b.w || a.n - b.n);
-    const css = Object.assign({}, ...hits.map((h) => h.set));
+    const css: Record<string, string> = Object.assign({}, ...hits.map((h) => h.set));
     if (node.a.style) for (const r of parseCss(`x{${node.a.style}}`)) Object.assign(css, r.set);
     if (node.a.align) css['text-align'] = node.a.align;
     return (node.css = css);
   }
 }
-function fits(node, parts) {
-  const is = (n, p) => {
+function fits(node: MarkupElement, parts: CssPart[]) {
+  const is = (n: MarkupElement, p: CssPart) => {
     if (p.tag && p.tag !== n.tag) return false;
     if (p.id && p.id !== n.a.id) return false;
     if (!p.cls.length) return true;

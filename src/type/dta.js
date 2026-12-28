@@ -3,7 +3,7 @@
 // on over the page. Here it becomes a book again: lines and pages closed up, the page's number in the margin.
 
 import { B, I, LNUM, SC, SUB, SUP, WIDE } from './faces.js';
-import { all, one, textOf } from './markup.js';
+import { all, one, textOf } from './markup.ts';
 import { asPlay, longNames, nameOf, namesIn, rolesOf } from './plays.js';
 import { bookName, parted } from './prose.js';
 import { open, quoted, tongue } from './txt.js';

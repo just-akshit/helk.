@@ -3,7 +3,7 @@
 // Plays and poems go through plays.js, so that they look like the same from anywhere else.
 
 import { B, I, LNUM, SUP } from './faces.js';
-import { parse, one, all, textOf } from './markup.js';
+import { parse, one, all, textOf } from './markup.ts';
 import { isDta, readDta } from './dta.js';
 import { flat, longNames, nameOf, settle, speakersIn } from './plays.js';
 import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from './prose.js';

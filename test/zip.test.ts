@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { zip, unzip } from '../src/zip.ts';
-import { unzip as epubUnzip } from '../src/type/markup.js';
+import { unzip as epubUnzip } from '../src/type/markup.ts';
 import { readEpubMeta } from '../src/type/epub.js';
 
 // Independent single-entry fixture, including methods the writer does not emit.
