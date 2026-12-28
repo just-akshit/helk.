@@ -402,6 +402,7 @@ export class BookUI {
           renderTyped();
         });
       }
+      return all;
     };
     renderTyped();
 
@@ -416,13 +417,32 @@ export class BookUI {
       if (!Array.isArray(ids) || !ids.includes(meta.id)) return;
       const activeTa = typedWrap.querySelector('.note-input');
       const prevText = activeTa ? activeTa.value : '';
-      const hadFocus = activeTa && document.activeElement === activeTa;
-      renderTyped().then(() => {
+      const hadFocus = !!(activeTa && document.activeElement === activeTa);
+      const selStart = hadFocus ? activeTa.selectionStart : null;
+      const selEnd = hadFocus ? activeTa.selectionEnd : null;
+      const editId = this.noteDraft && this.noteDraft.bookId === meta.id ? this.noteDraft.editId : null;
+      renderTyped().then((all) => {
+        if (editId && !all.some((n) => n.id === editId && !n.deleted)) {
+          this.noteDraft = null;
+          this.toast('This note was deleted on another device.', 2400);
+          renderTyped();
+          return;
+        }
         if (!prevText && !hadFocus) return;
         const nextTa = typedWrap.querySelector('.note-input');
         if (!nextTa) return;
         if (prevText) nextTa.value = prevText;
-        if (hadFocus) nextTa.focus();
+        const active = document.activeElement;
+        if (hadFocus && (!active || active === document.body || typedWrap.contains(active))) {
+          nextTa.focus();
+          if (selStart != null && selEnd != null) {
+            try {
+              nextTa.setSelectionRange(selStart, selEnd);
+            } catch {
+              /* ignore unsupported range */
+            }
+          }
+        }
       });
     };
     window.addEventListener('helk-notes-changed', this._onNotesChanged);

@@ -45,7 +45,7 @@ export function validateSyncUrl(raw: string): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Server URL must start with http:// or https://.');
   }
-  return trimmed.replace(/\/+$/, '');
+  return parsed.href.replace(/\/+$/, '');
 }
 
 export function readSyncConfig(): { url: string; token: string } {
@@ -54,6 +54,7 @@ export function readSyncConfig(): { url: string; token: string } {
 
 export function saveSyncConfig(url: string, token: string): string {
   const clean = validateSyncUrl(url);
+  if (readKey(SYNC_URL_KEY).trim() !== clean) writeKey(SYNC_CURSOR_KEY, '');
   writeKey(SYNC_URL_KEY, clean);
   writeKey(SYNC_TOKEN_KEY, token.trim());
   return clean;
@@ -146,7 +147,7 @@ function makeStatusPill(): { set: (status: SyncStatus, detail?: string) => void;
 }
 
 let activeTeardown: (() => void) | null = null;
-let activeRun: (() => Promise<void>) | null = null;
+let activeRun: (() => Promise<{ ok: boolean; error?: string }>) | null = null;
 
 function teardownActive(): void {
   if (activeTeardown) {
@@ -156,8 +157,8 @@ function teardownActive(): void {
   activeRun = null;
 }
 
-export function triggerSyncNow(): Promise<void> {
-  return activeRun ? activeRun() : Promise.resolve();
+export function triggerSyncNow(): Promise<{ ok: boolean; error?: string }> {
+  return activeRun ? activeRun() : Promise.resolve({ ok: false, error: 'Not connected.' });
 }
 
 export function initSync(store: StoreBridge): SyncClient | null {
@@ -178,7 +179,7 @@ export function initSync(store: StoreBridge): SyncClient | null {
   };
 
   let timer = 0;
-  const run = async () => {
+  const run = async (): Promise<{ ok: boolean; error?: string }> => {
     try {
       await client.syncOnce({
         getOutbox: () => store.getOutbox(),
@@ -188,8 +189,11 @@ export function initSync(store: StoreBridge): SyncClient | null {
         setCursor: (seq) => writeKey(SYNC_CURSOR_KEY, String(seq)),
         onStatus: pill.set,
       });
+      return { ok: true };
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
       console.warn('sync failed', err);
+      return { ok: false, error: message };
     }
   };
   const schedule = () => {

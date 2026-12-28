@@ -1,15 +1,48 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateSyncUrl, applyRemoteNotes } from './sync-runtime.ts';
+import { validateSyncUrl, applyRemoteNotes, saveSyncConfig, SYNC_URL_KEY, SYNC_CURSOR_KEY } from './sync-runtime.ts';
 import type { Note, SyncRecord } from './types.ts';
 
 test('validateSyncUrl normalizes valid URLs and rejects invalid ones', () => {
   assert.equal(validateSyncUrl('  https://sync.example.com/// '), 'https://sync.example.com');
+  assert.equal(validateSyncUrl('HTTPS://SYNC.EXAMPLE.COM///'), 'https://sync.example.com');
   assert.equal(validateSyncUrl('http://127.0.0.1:8080/'), 'http://127.0.0.1:8080');
   assert.throws(() => validateSyncUrl('   '));
   assert.throws(() => validateSyncUrl('ftp://sync.example.com'));
   assert.throws(() => validateSyncUrl('javascript:alert(1)'));
   assert.throws(() => validateSyncUrl('not-a-url'));
+});
+
+test('saveSyncConfig resets cursor only when server URL changes', () => {
+  const mem = new Map<string, string>();
+  const orig = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      removeItem: (k: string) => {
+        mem.delete(k);
+      },
+    },
+  });
+  try {
+    saveSyncConfig('https://a.example.com/', 'tok-1');
+    mem.set(SYNC_CURSOR_KEY, '42');
+    // Same URL (different trailing slash/case) keeps cursor.
+    saveSyncConfig('HTTPS://A.EXAMPLE.COM///', 'tok-2');
+    assert.equal(mem.get(SYNC_URL_KEY), 'https://a.example.com');
+    assert.equal(mem.get(SYNC_CURSOR_KEY), '42');
+    // Different URL resets cursor.
+    saveSyncConfig('https://b.example.com/', 'tok-2');
+    assert.equal(mem.get(SYNC_URL_KEY), 'https://b.example.com');
+    assert.equal(mem.has(SYNC_CURSOR_KEY), false);
+  } finally {
+    if (orig) Object.defineProperty(globalThis, 'localStorage', orig);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });
 
 test('applyRemoteNotes enforces envelope fields, respects LWW, handles tombstones, and returns bookIds', async () => {

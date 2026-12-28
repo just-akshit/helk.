@@ -336,8 +336,8 @@ export class PanelUI {
     body.querySelector('#st-sync-now').addEventListener('click', async () => {
       setMsg('Syncing…');
       const m = await loadSync();
-      await m.triggerSyncNow();
-      setMsg(m.readSyncConfig().url ? 'Sync complete.' : 'Not connected.');
+      const res = await m.triggerSyncNow();
+      setMsg(res.ok ? 'Sync complete.' : res.error || 'Sync failed.');
     });
     body.querySelector('#st-sync-off').addEventListener('click', async () => {
       const m = await loadSync();
