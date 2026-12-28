@@ -2,12 +2,12 @@
 // And two small things over the page: the finds to step through, and what can be done with words picked up.
 import { ICON, nameIt } from './icons.ts';
 import { clamp } from './anim.ts';
-import { drawStroke, inkSettings } from './ink.js';
-import * as store from './store.js';
+import { drawStroke, inkSettings } from './ink.ts';
+import * as store from './store.ts';
 import { firstInside, pageOf } from './leaves.ts';
-import { notesOn } from './textmarks.js';
+import { notesOn } from './textmarks.ts';
 import { $, esc, field, typing } from './ui-common.ts';
-import { wordsUnder } from './words.js';
+import { wordsUnder } from './words.ts';
 import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from './notes.ts';
 import type { BookMeta, Note } from './types.ts';
 

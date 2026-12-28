@@ -43,12 +43,12 @@ interface TitleCandidate { score: number; t: string; k: string; c: number }
 // Unadorned keys hold styles; the same key followed by ! records an explicit legend.
 type Legend = { [mark: string]: number | boolean | undefined };
 
-import { I, B, SC, SUP, LNUM, WIDE } from './faces.js';
-import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.js';
+import { I, B, SC, SUP, LNUM, WIDE } from './faces.ts';
+import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.ts';
 import { isMarkdown, readMd } from './md.ts';
-import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
-import { counted, fromReferences, isNotes } from './prose.js';
-export { decodeText, noText } from './letterset.js';
+import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.ts';
+import { counted, fromReferences, isNotes } from './prose.ts';
+export { decodeText, noText } from './letterset.ts';
 
 const WORDS = {
   en: 'the and of that was with his for not which they have from',

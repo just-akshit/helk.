@@ -2,11 +2,11 @@
 // reading files of The Greek Library: who speaks, which line it is, what the editor added or struck out, is all said there.
 // Plays and poems go through plays.js, so that they look like the same from anywhere else.
 
-import { B, I, LNUM, SUP } from './faces.js';
+import { B, I, LNUM, SUP } from './faces.ts';
 import { parse, one, all, textOf } from './markup.ts';
 import { isDta, readDta } from './dta.ts';
-import { flat, longNames, nameOf, settle, speakersIn } from './plays.js';
-import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from './prose.js';
+import { flat, longNames, nameOf, settle, speakersIn } from './plays.ts';
+import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from './prose.ts';
 export { bookName };
 import { open, quoted, tongue } from './txt.ts';
 
@@ -719,7 +719,7 @@ function readProse(d: ReadingLibrary, story: TeiStory, named = (n: string) => n)
   };
   for (const s of d.sections) go(s);
   rows = unbrace(rows, story);
-  const speaks = rows.some((r) => r.who) ? null : speakersIn(rows.filter((r) => r.t).map((r) => r.t), story);
+  const speaks = rows.some((r) => r.who) ? null : speakersIn(rows.filter((r) => r.t).map((r) => r.t!), story);
   const list: Piece[] = [];
   // (several paragraphs in one division are paragraphs, unless each is one line of the printed page)
   const lens = rows.filter((r) => r.second).map((r) => r.t!.length);

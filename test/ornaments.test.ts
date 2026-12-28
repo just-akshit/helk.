@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { Pdf, lostNumbers } from '../src/type/pdf.js';
+import { Pdf, lostNumbers } from '../src/type/pdf.ts';
 import { rule, bar, ornament } from '../src/type/ornaments.ts';
 
 const kinds = ['stars', 'star', 'swelled', 'short', 'lozenge', 'fleuron', 'palmette', 'none', '', 'unknown'];

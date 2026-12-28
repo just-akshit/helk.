@@ -1,6 +1,6 @@
 // Adding books, and how they stand: grouped, in which order, on which of your own shelves.
 import { ICON, nameIt } from './icons.ts';
-import { GROUPS, ORDERS } from './arrange.js';
+import { GROUPS, ORDERS } from './arrange.ts';
 import { $, choose, esc, typing } from './ui-common.ts';
 import type { BookMeta, Shelf } from './types.ts';
 

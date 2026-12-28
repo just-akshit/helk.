@@ -1,9 +1,9 @@
 // The room: what light you read by, the wall, the board the books stand on.
 import { ICON, nameIt } from './icons.ts';
-import { DIM, LIGHTS } from './lighting.js';
-import { PLANK_STYLES } from './shelfdeco.js';
+import { DIM, LIGHTS } from './lighting.ts';
+import { PLANK_STYLES } from './shelfdeco.ts';
 import { WALLS } from './palette.ts';
-import { themePalette } from './textures.js';
+import { themePalette } from './textures.ts';
 import { $, choose, fill, slider } from './ui-common.ts';
 import { BOARD_TILES, LIGHT_TILES, tile } from './ui-pictures.ts';
 import type { BookMeta } from './types.ts';
@@ -273,7 +273,7 @@ export class RoomUI {
     const m = app.shelf && app.reader ? app.currentMeta() : null;
     for (const w of WALLS) {
       const dot = lpWall.querySelector<HTMLElement>(`[data-wall="${w.key}"]`);
-      if (dot) dot.style.background = w.bg || (m ? themePalette(m.look).bg : '#3a4a3f');
+      if (dot) dot.style.background = w.bg || (m?.look ? themePalette(m.look as { cloth: string; accent?: string }).bg : '#3a4a3f');
     }
   }
 }

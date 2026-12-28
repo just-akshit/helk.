@@ -7,9 +7,9 @@
 import { readTxt } from '/src/type/txt.ts';
 import { readTxt as before } from './fixtures/txt-original.js';
 import { txtCases } from './fixtures/txt-cases.ts';
-import { prepare } from '/src/type/load.js';
-import { lookFor } from '/src/type/styles.js';
-import { Book } from '/src/type/compose.js';
+import { prepare } from '/src/type/load.ts';
+import { lookFor } from '/src/type/styles.ts';
+import { Book } from '/src/type/compose.ts';
 const result = document.querySelector('#result');
 const stable = value => JSON.stringify(value, (k, v) => v instanceof Map ? [...v] : v);
 const check = (ok, message) => { if (!ok) throw new Error(message); };
