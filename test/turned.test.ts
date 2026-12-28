@@ -82,3 +82,20 @@ test('direction errors at preferences, page and text stages fall back to false',
     assert.equal(await readsLeft(doc), false);
   }
 });
+
+// PDF.js returns text and marked-content items in the same array.
+interface PdfTextItem { str: string; dir: string }
+interface PdfMarkedContent { type: string; id?: string }
+test('direction inference accepts the PDF.js text and marked-content union', async () => {
+  const items: (PdfTextItem | PdfMarkedContent)[] = [
+    { type: 'beginMarkedContent', id: 'section' },
+    { str: 'שלום'.repeat(20), dir: 'rtl' },
+    { type: 'endMarkedContent' },
+  ];
+  const doc: DirectionDocument = {
+    numPages: 2,
+    getViewerPreferences: async () => null,
+    getPage: async () => ({ getTextContent: async () => ({ items }) }),
+  };
+  assert.equal(await readsLeft(doc), true);
+});

@@ -15,7 +15,7 @@ export interface TurnMeta extends Omit<ReadingMeta, 'from' | 'spread'>, RelayMet
 export interface DirectionDocument {
   numPages: number;
   getViewerPreferences(): Promise<{ Direction?: string | { name?: string } | null } | null>;
-  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: { str?: string }[] }> }>;
+  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: { str?: string; type?: string }[] }> }>;
 }
 
 /** Turn a book's order round. marks: Map(page → strokes) → the same for its new pages. meta itself is changed. */
