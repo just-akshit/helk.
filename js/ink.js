@@ -215,6 +215,32 @@ export class InkLayer {
 
   async load() {
     this.marks = await store.getMarks(this.bookId);
+    if (typeof window !== 'undefined') {
+      if (this._onMarksChanged) window.removeEventListener('helk-marks-changed', this._onMarksChanged);
+      this._onMarksChanged = async (e) => {
+        const ids = e.detail && e.detail.bookIds;
+        if (!Array.isArray(ids) || !ids.includes(this.bookId)) return;
+        const fresh = await store.getMarks(this.bookId).catch(() => null);
+        if (!fresh) return;
+        const touched = new Set([...this.marks.keys(), ...fresh.keys()]);
+        for (const page of touched) {
+          if ((this.live && this.live.page === page) || this.saveTimers.has(page)) continue;
+          const next = fresh.get(page);
+          if (next && next.length) this.marks.set(page, next);
+          else this.marks.delete(page);
+          const l = this.layers.get(page);
+          if (l) {
+            l.dirty = true;
+            l.full = true;
+            l.baseDirty = true;
+            l.rect = null;
+          }
+          if (this.onTexture) this.onTexture(page);
+          if (this.onDirty) this.onDirty(page);
+        }
+      };
+      window.addEventListener('helk-marks-changed', this._onMarksChanged);
+    }
   }
 
   count() {
@@ -691,6 +717,10 @@ export class InkLayer {
   }
 
   dispose() {
+    if (this._onMarksChanged && typeof window !== 'undefined') {
+      window.removeEventListener('helk-marks-changed', this._onMarksChanged);
+      this._onMarksChanged = null;
+    }
     for (const l of this.layers.values()) l.tex.dispose();
     this.layers.clear();
     this.saveNow();
