@@ -9,7 +9,7 @@
 // added up: a soft shadow, sharp where the leaf is close, without any of the usual shadow-map trouble.
 
 import * as THREE from 'three';
-import { NARC, NLAY, STATIONS } from './block.js';
+import { NARC, NLAY, STATIONS } from './block.ts';
 import { ROWS, rowCoord } from './lightfield.js';
 import { clamp, smoothstep } from './anim.ts';
 

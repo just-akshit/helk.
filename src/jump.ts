@@ -6,7 +6,8 @@
 // leaves slide past each other as they must to stay as far apart as they are thick: so it is always exactly the leaves
 // it holds, it opens at the spine as a real one does, and nothing jumps as it leaves or lands.
 
-import { NARC, STATIONS, layer, layerOf } from './block.js';
+import { NARC, STATIONS, layer, layerOf } from './block.ts';
+import type { BlockLayer } from './block.ts';
 import { LV, NN, NR } from './airleaf.js';
 import { clearLight } from './lightfield.js';
 import { Piece } from './openbook.js';
@@ -18,17 +19,11 @@ const FORE = 12;
 
 const FOLD = { angle: -0.25, at: 0.6, span: 32.4, power: 0.86, swap: 0.16 }; // the line it curls about, as a leaf's (bend.js)
 
-interface BlockLayer {
-  X: Float32Array | Float64Array | number[];
-  Z: Float32Array | Float64Array | number[];
-  A: Float32Array | Float64Array | number[];
-}
-
 interface BookShape {
   d: { Wp: number; Hp: number };
   hL: number;
   hR: number;
-  side: [unknown, unknown];
+  side: [BlockLayer, BlockLayer];
 }
 
 interface JumpFace {
@@ -84,10 +79,10 @@ export class Jump {
     const face = { a: Q, b: NARC, ra: all(Q), rb: all(NARC) };
     this.edges = new Piece([face, face, { a: Q, b: FORE, ra: all(Q), rb: all(FORE) }].map((g) => ({ ...g })), edge, { extra: { aEdge: 4 } }) as unknown as JumpPiece;
     this.edges.mesh.visible = false;
-    this.src = Array.from({ length: Q + 1 }, layer) as BlockLayer[];
-    this.dst = Array.from({ length: Q + 1 }, layer) as BlockLayer[];
-    this.rs = Array.from({ length: Q + 1 }, layer) as BlockLayer[]; // what the coarse sums miss of either curve
-    this.rd = Array.from({ length: Q + 1 }, layer) as BlockLayer[];
+    this.src = Array.from({ length: Q + 1 }, layer);
+    this.dst = Array.from({ length: Q + 1 }, layer);
+    this.rs = Array.from({ length: Q + 1 }, layer); // what the coarse sums miss of either curve
+    this.rd = Array.from({ length: Q + 1 }, layer);
     this.X = new Float32Array((Q + 1) * NC * 3); // the curves at the tail, the middle and the head
     this.Z = new Float32Array((Q + 1) * NC * 3);
     // its two faces, for the light and the shadow

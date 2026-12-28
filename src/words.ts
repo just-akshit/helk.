@@ -4,11 +4,199 @@
 import * as THREE from 'three';
 import { LV, NR } from './airleaf.js';
 import { clamp } from './anim.ts';
-import { NARC, STATIONS } from './block.js';
+import { NARC, STATIONS } from './block.ts';
 import { TOOL_KIND, inkSettings, makeStroke } from './ink.js';
 import { firstInside, realPage } from './leaves.ts';
 import { NUMS, pdfNames, plain, printedNumbers, BookText, Numbers, boxes, letterAt, wordAt } from './text.js';
 import * as store from './store.js';
+
+const findLetter = letterAt as (t: PageTextData | null, u: number, v: number, d: number, line?: TextLine | null) => LetterMatch | null;
+const toolKinds = TOOL_KIND as Record<string, string>;
+
+export interface TextLine {
+  a: number;
+  b: number;
+  base: number;
+  h: number;
+  pitch: number;
+  x0: number;
+  x1: number;
+  down?: boolean;
+}
+
+export interface TextBox {
+  line: TextLine;
+  a: number;
+  b: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+export interface PageTextData {
+  str: string;
+  place: number;
+  lines: TextLine[];
+  xs: Float32Array | number[];
+  xe: Float32Array | number[];
+  ys: Float32Array | number[];
+  ye: Float32Array | number[];
+}
+
+export interface LetterMatch {
+  i: number;
+  line: TextLine;
+}
+
+export interface StrokeData {
+  tool: string;
+  tip: string;
+  w: number;
+  pts: number[];
+  wf: number[];
+  t: string;
+}
+
+export interface SearchHit {
+  n: number;
+  a: number;
+  b: number;
+}
+
+export interface SearchState {
+  q: string;
+  hits: SearchHit[];
+  at: number;
+}
+
+export interface PickedState {
+  page: number;
+  t: PageTextData;
+  a: number;
+  b: number;
+  wash?: TextBox[];
+}
+
+export interface PickedBox {
+  l: number;
+  r: number;
+  t: number;
+  b: number;
+}
+
+export interface FollowState {
+  page: number;
+  t: PageTextData;
+  i: number;
+  word: [number, number];
+  line: TextLine;
+  x: number;
+  y: number;
+  strokes?: StrokeData[];
+}
+
+export interface PageHit {
+  page: number;
+  u: number;
+  v: number;
+}
+
+export interface BookPoint {
+  x: number;
+  y: number;
+}
+
+export interface HoldPointer {
+  id: number;
+  x: number;
+  y: number;
+  x0: number;
+  y0: number;
+}
+
+export interface PickGesture {
+  mode: 'pick';
+  word: [number, number];
+  lift?: number;
+  line?: TextLine;
+}
+
+export interface FindMark {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+  on: boolean;
+}
+
+export type PickEnd =
+  | { y: number; x0: number; x1: number }
+  | { x: number; y0: number; y1: number };
+
+export interface InkOver {
+  page: number;
+  wash?: TextBox[];
+  ends?: [PickEnd, PickEnd];
+  strokes?: StrokeData[];
+}
+
+interface BookTextInstance {
+  pages: string[];
+  ready: boolean;
+  onRead(cb: () => void): void;
+  start(doc: unknown): void;
+  close(): void;
+  hurry(): void;
+  find(q: string): SearchHit[];
+  words(n: number, cb?: (t: PageTextData) => void): PageTextData | null;
+}
+
+interface NumbersInstance {
+  name(n: number): string;
+  set(n: number, v: string | null): void;
+}
+
+interface InkInstance {
+  setFinds(out: Map<number, FindMark[]>): void;
+  addStrokes(page: number, strokes: StrokeData[]): void;
+  setOver(over: InkOver | null): void;
+}
+
+interface LeafInstance {
+  resting: boolean;
+  P: Float32Array | number[];
+  mesh: THREE.Object3D;
+}
+
+interface WordsUI {
+  onText(): void;
+  onNumbers(): void;
+  syncFinder(): void;
+  hidePicked(): void;
+  showPicked(): void;
+}
+
+interface WordsApp {
+  ui: WordsUI;
+  camera: THREE.Camera;
+  width: number;
+  height: number;
+  invalidate(): void;
+}
+
+interface WordsMeta {
+  nums?: { v: number; labels?: unknown; runs?: unknown[] };
+  turned?: number;
+  rtl?: boolean;
+  [key: string]: unknown;
+}
+
+interface WordsDims {
+  Wp: number;
+  Hp: number;
+  from: number;
+}
 
 const HOLD = 420; // ms: held this long on a word, a finger picks it up
 const STILL = 9; // px it may wander meanwhile
@@ -19,11 +207,11 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 /** How high a highlighter's stroke stands on a line, of the page's height. */
-export const markHigh = (line) => Math.min(1.24 * line.h, 0.985 * line.pitch);
+export const markHigh = (line: TextLine): number => Math.min(1.24 * line.h, 0.985 * line.pitch);
 
 /** A highlighter's stroke along part of a line, drawn as a careful hand draws it: nearly straight, not quite. */
-export function alongLine(t, box, tool) {
-  const s = makeStroke(tool);
+export function alongLine(t: PageTextData, box: TextBox, tool: string): StrokeData {
+  const s = makeStroke(tool) as unknown as StrokeData;
   const { line } = box;
   if (line.down) return downLine(t, box, s);
   const size = clamp(inkSettings.get(tool).size, 0.4, 1.25);
@@ -43,7 +231,7 @@ export function alongLine(t, box, tool) {
 }
 
 /** … and down a column of Chinese, the broad edge held across it. */
-function downLine(t, { line, a, b, x0, x1, y0, y1 }, s) {
+function downLine(t: PageTextData, { line, a, b, x0, x1, y0, y1 }: TextBox, s: StrokeData): StrokeData {
   const size = clamp(inkSettings.get(s.tool).size, 0.4, 1.25);
   const across = s.tip !== 'round';
   if (across) s.tip = 'across';
@@ -60,7 +248,7 @@ function downLine(t, { line, a, b, x0, x1, y0, y1 }, s) {
 }
 
 /** The words a highlighter's stroke lies on (one drawn free, or before strokes kept their words). */
-export function wordsUnder(t, s) {
+export function wordsUnder(t: PageTextData, s: StrokeData): string {
   if (s.t) return s.t;
   let x0 = 1;
   let x1 = 0;
@@ -72,7 +260,7 @@ export function wordsUnder(t, s) {
     y0 = Math.min(y0, s.pts[i + 1]);
     y1 = Math.max(y1, s.pts[i + 1]);
   }
-  const out = [];
+  const out: string[] = [];
   for (const l of t.lines) {
     const mid = l.down ? (l.x0 + l.x1) / 2 : l.base - 0.25 * l.h;
     const near = (0.45 * l.h) / (l.down ? t.place : 1);
@@ -91,10 +279,44 @@ export function wordsUnder(t, s) {
 }
 
 export class Words {
+  declare app: WordsApp;
+  declare meta: WordsMeta;
+  declare d: WordsDims;
+  declare doc: { real?: unknown };
+  declare visit: number;
+  declare text: BookTextInstance;
+  declare nums: NumbersInstance;
+  declare search: SearchState | null;
+  declare picked: PickedState | null;
+  declare follow: FollowState | null;
+  declare holdT: ReturnType<typeof setTimeout> | undefined;
+  declare leafOf: Map<unknown, LeafInstance>;
+  declare ink: InkInstance | null;
+  declare fan: { s1: number } | null;
+  declare s: number;
+  declare tool: string;
+  declare zoomed: boolean;
+  declare active: boolean;
+  declare phase: string;
+  declare pointers: Map<number, HoldPointer>;
+  declare gesture: { mode: string } | PickGesture | null;
+
+  declare syncFlags: () => void;
+  declare updateBar: () => void;
+  declare leafWith: (page: number) => unknown;
+  declare sideWith: (page: number) => number;
+  declare hitPage: (x: number, y: number) => PageHit | null;
+  declare bookPoint: (x: number, y: number) => BookPoint | null;
+  declare pageHere: () => number;
+  declare canTurn: () => boolean;
+  declare goToPage: (n: number) => void;
+  declare lookAt: (page: number, u: number, v: number) => void;
+  declare releaseDrag: (cancel?: boolean) => void;
+
   // =============================================================== the book's text
-  openText() {
-    this.text = new BookText(this.meta, this.d.Wp / this.d.Hp);
-    this.nums = new Numbers(this.meta);
+  openText(): void {
+    this.text = new BookText(this.meta, this.d.Wp / this.d.Hp) as BookTextInstance;
+    this.nums = new Numbers(this.meta) as NumbersInstance;
     this.search = null; // { q, hits, at }
     this.picked = null; // { page, t, a, b }
     this.follow = null;
@@ -102,25 +324,25 @@ export class Words {
   }
 
   /** The PDF is there: its words are read in the background. */
-  readText(doc) {
+  readText(doc: unknown): void {
     this.text.start(doc);
   }
 
   /** More of it has been read. */
-  textRead() {
+  textRead(): void {
     if (this.search) this.lookFor(this.search.q, true);
     if (this.text.ready && !(this.meta.nums && this.meta.nums.v === NUMS)) this.readNumbers();
     this.app.ui.onText();
   }
 
   /** What the pages are called: the PDF may say it, or the numbers printed on them do. */
-  async readNumbers() {
+  async readNumbers(): Promise<void> {
     const { visit, meta, text } = this;
     const labels = await pdfNames(this.doc.real || this.doc);
     if (this.visit !== visit) return;
     // (in the order the PDF has them)
     const all = meta.turned ? Array.from({ length: meta.turned }, (_, i) => text.pages[realPage(meta, i + 1) - 1] || '') : text.pages;
-    const runs = labels ? null : printedNumbers(all);
+    const runs = labels ? null : (printedNumbers(all) as unknown[] | null);
     meta.nums = { v: NUMS, ...(labels ? { labels } : runs && runs.length ? { runs } : {}) };
     store.putBook(meta).catch(() => {});
     this.syncFlags();
@@ -129,19 +351,19 @@ export class Words {
   }
 
   /** What the page is called: the number printed on it, where that is known. */
-  pageName(n) {
+  pageName(n: number): string {
     return this.nums ? this.nums.name(n) : String(n);
   }
 
   /** `v` is printed on page n (null: forget what was said about it): the pages after it count on from there. */
-  numberPage(n, v) {
+  numberPage(n: number, v: string | null): void {
     this.nums.set(n, v);
     store.putBook(this.meta).catch(() => {});
     this.syncFlags();
     this.updateBar();
   }
 
-  closeText() {
+  closeText(): void {
     clearTimeout(this.holdT);
     this.dropPicked();
     if (this.text) this.text.close();
@@ -150,7 +372,7 @@ export class Words {
 
   // =============================================================== where they are on the screen
   /** A spot of a page (u, v) as the screen shows it: [x, y], or null while its leaf isn't lying there. */
-  pagePx(page, u, v) {
+  pagePx(page: number, u: number, v: number): [number, number] | null {
     const leaf = this.leafOf.get(this.leafWith(page));
     if (!leaf || !leaf.resting) return null;
     const x = clamp(this.sideWith(page) ? u : 1 - u, 0, 1);
@@ -162,7 +384,7 @@ export class Words {
     const fx = (x - STATIONS[i]) / (STATIONS[i + 1] - STATIONS[i]);
     const fy = (y - LV[j]) / (LV[j + 1] - LV[j]);
     const { P } = leaf;
-    const at = (jj, ii, out) => out.fromArray(P, 3 * (jj * (NARC + 1) + ii));
+    const at = (jj: number, ii: number, out: THREE.Vector3): THREE.Vector3 => out.fromArray(P, 3 * (jj * (NARC + 1) + ii));
     _a.set(0, 0, 0);
     for (const [jj, ii, w] of [[j, i, (1 - fx) * (1 - fy)], [j, i + 1, fx * (1 - fy)], [j + 1, i, (1 - fx) * fy], [j + 1, i + 1, fx * fy]]) _a.addScaledVector(at(jj, ii, _b), w);
     leaf.mesh.updateWorldMatrix(true, false);
@@ -172,7 +394,7 @@ export class Words {
   }
 
   /** The spot of `page` under the pointer, also beside the page or while its leaf is coming down: [u, v]. */
-  spotOn(page, x, y) {
+  spotOn(page: number, x: number, y: number): [number, number] | null {
     const hit = this.hitPage(x, y);
     if (hit && hit.page === page) return [hit.u, hit.v];
     const bp = this.bookPoint(x, y);
@@ -182,7 +404,7 @@ export class Words {
 
   // =============================================================== looking for words
   /** Look for `q` in the book. How many there are; they're marked on the pages you see. */
-  lookFor(q, again = false) {
+  lookFor(q: string, again = false): number {
     this.text.hurry();
     const was = again && this.search && this.search.at >= 0 ? this.search.hits[this.search.at] : null;
     const hits = this.text.find(q).filter((h) => h.n >= firstInside(this.d.from));
@@ -194,7 +416,7 @@ export class Words {
     return hits.length;
   }
 
-  endSearch() {
+  endSearch(): void {
     if (!this.search) return;
     this.search = null;
     this.markFinds();
@@ -202,15 +424,15 @@ export class Words {
   }
 
   /** The first find on the pages you're at, or after them (back at the start, if there is none). */
-  findHere() {
-    const { hits } = this.search;
+  findHere(): number {
+    const { hits } = this.search!;
     const page = this.pageHere();
     const i = hits.findIndex((h) => (this.meta.rtl ? h.n <= page + 1 : h.n >= page));
     return i < 0 ? 0 : i;
   }
 
   /** Go to find i; it's marked more strongly than the others. */
-  goToFind(i) {
+  goToFind(i: number): void {
     const f = this.search;
     if (!f || !f.hits.length || !this.canTurn()) return;
     f.at = ((i % f.hits.length) + f.hits.length) % f.hits.length;
@@ -222,19 +444,19 @@ export class Words {
     if (this.zoomed) this.showFind();
   }
 
-  nextFind(by) {
+  nextFind(by: number): void {
     const f = this.search;
     if (!f || !f.hits.length) return;
     this.goToFind(f.at < 0 ? this.findHere() : f.at + by);
   }
 
   /** Zoomed in: the find comes to the middle. */
-  showFind() {
+  showFind(): void {
     const f = this.search;
     const hit = f && f.hits[f.at];
     if (!hit) return;
-    const see = (t) => {
-      const box = boxes(t, hit.a, hit.b)[0];
+    const see = (t: PageTextData): void => {
+      const box = (boxes(t, hit.a, hit.b) as TextBox[])[0];
       if (box && this.search === f && f.hits[f.at] === hit) this.lookAt(hit.n, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
     };
     const t = this.text.words(hit.n, see);
@@ -242,16 +464,16 @@ export class Words {
   }
 
   /** A highlighter in hand follows the lines: the words of the open pages are got ready. */
-  readyWords() {
-    if (!this.text || (!this.search && !this.zoomed && TOOL_KIND[this.tool] !== 'marker')) return;
+  readyWords(): void {
+    if (!this.text || (!this.search && !this.zoomed && toolKinds[this.tool] !== 'marker')) return;
     const l = 2 * this.s + this.d.from - 1;
     for (let n = l - 1; n <= l + 2; n++) this.text.words(n);
   }
 
   /** The finds on the pages about, on their paper. */
-  markFinds() {
+  markFinds(): void {
     if (!this.ink) return;
-    const out = new Map();
+    const out = new Map<number, FindMark[]>();
     const f = this.search;
     if (f) {
       const s = this.fan ? this.fan.s1 : this.s;
@@ -261,8 +483,12 @@ export class Words {
         if (h.n < lo || h.n > hi) return;
         const t = this.text.words(h.n, () => this.markFinds());
         if (!t) return;
-        if (!out.has(h.n)) out.set(h.n, []);
-        for (const b of boxes(t, h.a, h.b)) out.get(h.n).push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, on: i === f.at });
+        let list = out.get(h.n);
+        if (!list) {
+          list = [];
+          out.set(h.n, list);
+        }
+        for (const b of boxes(t, h.a, h.b) as TextBox[]) list.push({ x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1, on: i === f.at });
       });
     }
     this.ink.setFinds(out);
@@ -271,46 +497,46 @@ export class Words {
 
   // =============================================================== picking words up
   /** A finger (or the mouse) went down on a page: held still on a word, it picks that up. */
-  armHold(hit, p) {
+  armHold(hit: PageHit | null, p: HoldPointer): void {
     clearTimeout(this.holdT);
     if (!hit || this.tool || this.fan || !this.text) return;
     this.text.words(hit.page); // (have its words ready by then)
     this.holdT = setTimeout(() => {
       if (!this.active || this.phase !== 'reading' || this.pointers.size !== 1 || !this.pointers.has(p.id) || Math.hypot(p.x - p.x0, p.y - p.y0) > STILL) return;
       const t = this.text.words(hit.page);
-      const at = letterAt(t, hit.u, hit.v, 0.5);
-      const w = at && wordAt(t, at.i);
+      const at = findLetter(t, hit.u, hit.v, 0.5);
+      const w = at && (wordAt(t, at.i) as [number, number] | null);
       if (!w) return;
       if (this.gesture && this.gesture.mode === 'turn') this.releaseDrag(true); // (the edge it had lifted lies down)
       this.gesture = { mode: 'pick', word: w };
-      this.pick(hit.page, t, w[0], w[1]);
+      this.pick(hit.page, t!, w[0], w[1]);
     }, HOLD);
   }
 
-  pick(page, t, a, b) {
+  pick(page: number, t: PageTextData, a: number, b: number): void {
     this.picked = { page, t, a, b };
     this.showPicked();
   }
 
-  showPicked() {
-    const { page, t, a, b } = this.picked;
-    const wash = boxes(t, a, b);
+  showPicked(): void {
+    const { page, t, a, b } = this.picked!;
+    const wash = boxes(t, a, b) as TextBox[];
     if (!wash.length) return this.dropPicked();
     const last = wash[wash.length - 1];
-    this.picked.wash = wash;
-    this.ink.setOver({ page, wash, ends: last.line.down ? [{ y: wash[0].y0, x0: wash[0].x0, x1: wash[0].x1 }, { y: last.y1, x0: last.x0, x1: last.x1 }] : [{ x: wash[0].x0, y0: wash[0].y0, y1: wash[0].y1 }, { x: last.x1, y0: last.y0, y1: last.y1 }] });
+    this.picked!.wash = wash;
+    this.ink!.setOver({ page, wash, ends: last.line.down ? [{ y: wash[0].y0, x0: wash[0].x0, x1: wash[0].x1 }, { y: last.y1, x0: last.x0, x1: last.x1 }] : [{ x: wash[0].x0, y0: wash[0].y0, y1: wash[0].y1 }, { x: last.x1, y0: last.y0, y1: last.y1 }] });
     this.app.ui.hidePicked();
     this.app.invalidate();
   }
 
   /** The finger moves on: as far as the word under it. */
-  dragPicked(g, x, y) {
+  dragPicked(g: PickGesture, x: number, y: number): void {
     const P = this.picked;
     const at = P && this.spotOn(P.page, x, y - (g.lift || 0));
-    const l = at && letterAt(P.t, at[0], at[1], Infinity, g.line);
-    if (!l) return;
+    const l = at && findLetter(P.t, at[0], at[1], Infinity, g.line);
+    if (!l || !P) return;
     g.line = l.line;
-    const w = wordAt(P.t, l.i) || [l.i, l.i + 1];
+    const w = (wordAt(P.t, l.i) as [number, number] | null) || [l.i, l.i + 1];
     const a = Math.min(g.word[0], w[0]);
     const b = Math.max(g.word[1], w[1]);
     if (a === P.a && b === P.b) return;
@@ -320,37 +546,37 @@ export class Words {
   }
 
   /** On one of the ends of what is picked up? Then it can be drawn out or in from there. */
-  gripPicked(x, y) {
+  gripPicked(x: number, y: number): PickGesture | null {
     const P = this.picked;
-    if (!P) return null;
+    if (!P || !P.wash) return null;
     const { wash } = P;
     const last = wash[wash.length - 1];
-    let best = null;
+    let best: PickGesture | null = null;
     let far = GRIP;
     const { down } = last.line;
-    [[down ? wash[0].x1 : wash[0].x0, wash[0].y0], [down ? last.x0 : last.x1, last.y1]].forEach(([u, v], k) => {
+    ([[down ? wash[0].x1 : wash[0].x0, wash[0].y0], [down ? last.x0 : last.x1, last.y1]] as [number, number][]).forEach(([u, v], k) => {
       const q = this.pagePx(P.page, u, v);
       const d = q ? Math.hypot(q[0] - x, q[1] - y) : Infinity;
       if (d >= far) return;
       far = d;
       // (the other end stays: its word, and the line's height that the finger is above or below the text it moves)
       const mid = this.pagePx(P.page, u, k ? (last.y0 + last.y1) / 2 : (wash[0].y0 + wash[0].y1) / 2);
-      const stay = k ? wordAt(P.t, P.a) || [P.a, P.a + 1] : wordAt(P.t, P.b - 1) || [P.b - 1, P.b];
-      best = { mode: 'pick', word: stay, lift: down ? y - q[1] : y - mid[1] };
+      const stay = (k ? wordAt(P.t, P.a) || [P.a, P.a + 1] : wordAt(P.t, P.b - 1) || [P.b - 1, P.b]) as [number, number];
+      best = { mode: 'pick', word: stay, lift: down ? y - q![1] : y - mid![1] };
     });
     return best;
   }
 
   /** Let go: what can be done with it is shown beside it. */
-  offerPicked() {
+  offerPicked(): void {
     if (this.picked) this.app.ui.showPicked();
   }
 
   /** What is picked up as the screen shows it: { l, r, t, b }, or null. */
-  pickedBox() {
+  pickedBox(): PickedBox | null {
     const P = this.picked;
-    if (!P) return null;
-    const out = { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity };
+    if (!P || !P.wash) return null;
+    const out: PickedBox = { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity };
     for (const w of P.wash)
       for (const [u, v] of [[w.x0, w.y0], [w.x1, w.y0], [w.x0, w.y1], [w.x1, w.y1]]) {
         const q = this.pagePx(P.page, u, v);
@@ -363,21 +589,21 @@ export class Words {
     return out;
   }
 
-  pickedText() {
+  pickedText(): string {
     const P = this.picked;
     return P ? plain(P.t.str.slice(P.a, P.b)) : '';
   }
 
   /** Highlight what is picked up. */
-  markPicked(tool) {
+  markPicked(tool: string): void {
     const P = this.picked;
     if (!P) return;
-    this.ink.addStrokes(P.page, boxes(P.t, P.a, P.b).map((b) => alongLine(P.t, b, tool)));
+    this.ink!.addStrokes(P.page, (boxes(P.t, P.a, P.b) as TextBox[]).map((b) => alongLine(P.t, b, tool)));
     this.dropPicked();
     this.updateBar();
   }
 
-  dropPicked() {
+  dropPicked(): void {
     if (!this.picked) return;
     this.picked = null;
     if (this.ink) this.ink.setOver(null);
@@ -387,24 +613,24 @@ export class Words {
 
   // =============================================================== a highlighter along the lines
   /** Set down on a line of text, it follows the text; anywhere else it draws as you move. */
-  followFrom(hit) {
-    if (TOOL_KIND[this.tool] !== 'marker' || inkSettings.get(this.tool).lines === false) return false;
+  followFrom(hit: PageHit): boolean {
+    if (toolKinds[this.tool] !== 'marker' || inkSettings.get(this.tool).lines === false) return false;
     const t = this.text && this.text.words(hit.page);
-    const at = letterAt(t, hit.u, hit.v, 0.3);
-    if (!at) return false;
-    this.follow = { page: hit.page, t, i: at.i, word: wordAt(t, at.i) || [at.i, at.i + 1], line: at.line, x: hit.u, y: hit.v };
+    const at = findLetter(t, hit.u, hit.v, 0.3);
+    if (!at || !t) return false;
+    this.follow = { page: hit.page, t, i: at.i, word: (wordAt(t, at.i) as [number, number] | null) || [at.i, at.i + 1], line: at.line, x: hit.u, y: hit.v };
     this.followTo(hit.u, hit.v);
     return true;
   }
 
-  followTo(u, v) {
-    const F = this.follow;
-    const at = letterAt(F.t, u, v, Infinity, F.line);
+  followTo(u: number, v: number): void {
+    const F = this.follow!;
+    const at = findLetter(F.t, u, v, Infinity, F.line);
     if (!at) return;
     F.line = at.line;
     let [a, b] = F.word;
     if (at.i < a || at.i >= b) {
-      const w = wordAt(F.t, at.i) || [at.i, at.i + 1];
+      const w = (wordAt(F.t, at.i) as [number, number] | null) || [at.i, at.i + 1];
       a = Math.min(a, w[0]);
       b = Math.max(b, w[1]);
     } else {
@@ -414,16 +640,16 @@ export class Words {
       const part = (F.line.down ? Math.abs(v - F.y) : Math.abs(u - F.x) * F.t.place) > 0.5 * F.line.h && to - from >= 2 && (to - from) / (b - a) < 0.6;
       if (part) [a, b] = [from, to];
     }
-    F.strokes = boxes(F.t, a, b).map((x) => alongLine(F.t, x, this.tool));
-    this.ink.setOver({ page: F.page, strokes: F.strokes });
+    F.strokes = (boxes(F.t, a, b) as TextBox[]).map((x) => alongLine(F.t, x, this.tool));
+    this.ink!.setOver({ page: F.page, strokes: F.strokes });
     this.app.invalidate();
   }
 
   /** Lifted: the strokes stay. */
-  followEnd(keep = true) {
+  followEnd(keep = true): void {
     const F = this.follow;
     this.follow = null;
-    this.ink.setOver(null);
-    if (F && keep) this.ink.addStrokes(F.page, F.strokes);
+    this.ink!.setOver(null);
+    if (F && keep && F.strokes) this.ink!.addStrokes(F.page, F.strokes);
   }
 }

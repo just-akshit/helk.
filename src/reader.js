@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { OpenBook } from './openbook.js';
 import { Leaf } from './leaf.ts';
 import { LV, NR } from './airleaf.js';
-import { NARC, STATIONS } from './block.js';
+import { NARC, STATIONS } from './block.ts';
 import { BookLight } from './booklight.ts';
 import { seedOf } from './years.js';
 import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.js';
@@ -25,7 +25,7 @@ import { Pages } from './pages.ts';
 import { Turning } from './turning.js';
 import { Gestures } from './gestures.js';
 import { View } from './reader-view.js';
-import { Words } from './words.js';
+import { Words } from './words.ts';
 import { Thumbs } from './thumbs.ts';
 import { clamp, lerp, seg, easeInOutCubic, easeOutCubic, easeInOutSine, smoothDamp, smoothstep } from './anim.ts';
 

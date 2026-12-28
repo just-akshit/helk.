@@ -14,7 +14,7 @@
 // Light is in units of the light on a flat, open page by day (1).
 
 import * as THREE from 'three';
-import { NARC, NLAY, STATIONS } from './block.js';
+import { NARC, NLAY, STATIONS } from './block.ts';
 import { clamp, smoothstep } from './anim.ts';
 
 /** Rows up the page the light is computed at (closer together near the head and tail, where light gets in past the end). */

@@ -4,7 +4,7 @@
 // one block (jump.js). Mixed into Reader (reader.js).
 import { clamp, easeInOutSine, lerp, smoothDamp, smoothstep } from './anim.ts';
 import { bendLeaf, uncurled } from './bend.ts';
-import { BlockShape, NARC, NLAY, layer, layerOf } from './block.js';
+import { BlockShape, NARC, NLAY, layer, layerOf } from './block.ts';
 import { NN } from './airleaf.js';
 import { Jump, jumpTime } from './jump.ts';
 import { Leaf } from './leaf.ts';

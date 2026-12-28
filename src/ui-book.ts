@@ -7,7 +7,7 @@ import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.ts';
 import { notesOn } from './textmarks.ts';
 import { $, esc, field, typing } from './ui-common.ts';
-import { wordsUnder } from './words.js';
+import { wordsUnder } from './words.ts';
 import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from './notes.ts';
 import type { BookMeta, Note } from './types.ts';
 

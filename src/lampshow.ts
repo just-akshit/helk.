@@ -3,25 +3,113 @@
 // room's light by day and once in nothing but its own; here the two are added, each as strong as it is this moment.
 //
 // The flame is drawn live: a small body of glowing gas that your look passes through, leaning and shivering with the air
-// (lights.js), blue at its foot, with a soft glow round it; when it goes out the wick glows on a moment and smokes.
+// (lights.ts), blue at its foot, with a soft glow round it; when it goes out the wick glows on a moment and smokes.
 
 import * as THREE from 'three';
 import { COMMON } from './bookmats.js';
 import { DAY, roomLight } from './roomlight.ts';
-import { CANDLE, kelvinColor } from './lights.js';
-import { LIGHTS } from './lighting.js';
+import { CANDLE, kelvinColor } from './lights.ts';
+import type { Candle, Flame, Light, LightId, OilLamp } from './lights.ts';
+import { LIGHTS } from './lighting.ts';
 import { smoothstep } from './anim.ts';
+
+type LampId = 'candle' | 'oil' | 'desk';
+type LampView = 'front' | 'table';
+type FrameTuple = readonly [number, number, number, number];
+
+interface ViewSpec {
+  look: THREE.Vector3;
+  up: THREE.Vector3;
+  eye: THREE.Vector3;
+}
+
+interface CardPart {
+  f: FrameTuple;
+  wide: number;
+  high: number;
+  y: number;
+}
+
+interface CardUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  map: THREE.IUniform<THREE.Texture | null>;
+  across: THREE.IUniform<number>;
+  day: THREE.IUniform<THREE.Vector3>;
+  own: THREE.IUniform<THREE.Vector3>;
+  show: THREE.IUniform<number>;
+}
+
+interface FlameUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  lamp: THREE.IUniform<THREE.Matrix4>;
+  toLamp: THREE.IUniform<THREE.Matrix4>;
+  at: THREE.IUniform<THREE.Vector3>;
+  reach: THREE.IUniform<number>;
+  H: THREE.IUniform<number>;
+  W: THREE.IUniform<THREE.Vector2>;
+  fill: THREE.IUniform<THREE.Vector2>;
+  lean: THREE.IUniform<number>;
+  fire: THREE.IUniform<number>;
+  glow: THREE.IUniform<number>;
+  ember: THREE.IUniform<number>;
+  halo: THREE.IUniform<number>;
+  gain: THREE.IUniform<number>;
+  color: THREE.IUniform<THREE.Vector3>;
+  show: THREE.IUniform<number>;
+}
+
+interface SmokeUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  since: THREE.IUniform<number>;
+  day: THREE.IUniform<THREE.Vector3>;
+  show: THREE.IUniform<number>;
+}
+
+interface FlameSpec {
+  from: number;
+  H: number;
+  W: [number, number];
+  fill: [number, number];
+  halo: number;
+  gain: number;
+}
+
+type LampSlab = readonly [number, number, number, THREE.Color];
+
+export interface LampBox {
+  x: number;
+  z: number;
+  yaw: number;
+  w: number;
+  t: number;
+  y0: number;
+  y1: number;
+  color: THREE.Color;
+}
+
+interface LampLighting {
+  active: Light[];
+  at: number;
+}
+
+export interface LampShowApp {
+  lighting: LampLighting;
+  invalidate(): void;
+}
+
+type FlamedLight = Light & { fire: number; flame: Flame; smoke: number; tall?: number };
 
 // ------------------------------------------------------------------ how the pictures were taken (lamps.py)
 // In the lamp's own space: x to the right, y away from you (or up the page), z up; centimetres, its foot at 0.
 const TILT = (22 * Math.PI) / 180;
-const VIEWS = {
+const TABLE_LOOK = new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT));
+const TABLE_UP = new THREE.Vector3(0, Math.cos(TILT), Math.sin(TILT));
+const VIEWS: Record<LampView, ViewSpec> = {
   front: { look: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1), eye: new THREE.Vector3(-16.5, -102, 12.3) },
-  table: { look: new THREE.Vector3(0, Math.sin(TILT), -Math.cos(TILT)), up: new THREE.Vector3(0, Math.cos(TILT), Math.sin(TILT)) },
+  table: { look: TABLE_LOOK, up: TABLE_UP, eye: new THREE.Vector3(-11, 0, 0).addScaledVector(TABLE_UP, -19).addScaledVector(TABLE_LOOK, -150) },
 };
-VIEWS.table.eye = new THREE.Vector3(-11, 0, 0).addScaledVector(VIEWS.table.up, -19).addScaledVector(VIEWS.table.look, -150);
 // each picture's frame in the plane through the foot, square to the look: x0 x1 y0 y1
-const FRAMES = {
+const FRAMES: Record<string, FrameTuple> = {
   'holder-front': [-9.0, 6.4, -1.3, 3.5],
   'candle-front': [-2.0, 2.0, 1.6, 14.8],
   'holder-table': [-9.2, 6.6, -6.6, 6.8],
@@ -31,24 +119,23 @@ const FRAMES = {
   'desk-front': [-10.0, 10.0, -1.4, 23.6],
 };
 // what each file holds, one under the other; side by side: by day, by its flame, how much it hides (lamps_pack.py)
-const FILES = {
+const FILES: Record<string, readonly string[]> = {
   'candle-front': ['holder-front', 'candle-front'],
   'candle-table': ['holder-table', 'candle-table'],
   'oil-front': ['oil-front'],
   'oil-table': ['oil-table'],
   'desk-front': ['desk-front'],
 };
-const TOP = CANDLE.socket + CANDLE.full; // the candle's rim, as it was taken
 
 // the flames: where they begin (over the candle's rim; over the oil lamp's foot), how tall, half as wide and deep, how
 // their outline fills (toward the foot, toward the tip)
-const FLAMES = {
+const FLAMES: Partial<Record<LampId, FlameSpec>> = {
   candle: { from: 0.2, H: 3.25, W: [0.47, 0.47], fill: [0.46, 0.92], halo: 1, gain: 2.5 },
   oil: { from: 11.2, H: 3.1, W: [0.94, 0.3], fill: [0.13, 0.74], halo: 0.8, gain: 4.6 }, // off a flat wick: broad at its foot
 };
 
 /** Where a point of the lamp's space falls in a view's picture plane. */
-function project(view, x, y, z) {
+function project(view: ViewSpec, x: number, y: number, z: number): [number, number] {
   const { look, up, eye } = view;
   const dx = x - eye.x;
   const dy = y - eye.y;
@@ -211,14 +298,30 @@ void main() {
   gl_FragColor = vec4(folioOut(day * 0.75 + vec3(0.05)) * a, a) * show;
 }`;
 
-const clear = { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide };
+const clear: THREE.ShaderMaterialParameters = { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide };
 const _v = new THREE.Vector3();
 const _c = new THREE.Color();
 const _day = new THREE.Vector3();
 
 // ------------------------------------------------------------------ one lamp, seen one way
 class Card {
-  constructor(id, view) {
+  id: LampId;
+  view: ViewSpec;
+  name: string;
+  group: THREE.Group;
+  u: CardUniforms;
+  parts: CardPart[];
+  base: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  rows?: (tall: number) => [number, number][];
+  shaft?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  fu?: FlameUniforms;
+  flame?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  su?: SmokeUniforms;
+  smoke?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  map?: THREE.Texture | 'loading' | null;
+  tall?: number;
+
+  constructor(id: LampId, view: LampView) {
     this.id = id;
     this.view = VIEWS[view];
     this.name = `${id}-${view}`;
@@ -232,13 +335,13 @@ class Card {
     const high = parts.reduce((s, f) => s + f[3] - f[2], 0);
     let y = 0;
     this.parts = parts.map((f) => {
-      const part = { f, wide, high, y };
+      const part: CardPart = { f, wide, high, y };
       y += f[3] - f[2];
       return part;
     });
     const f = parts[0];
     const { up } = this.view;
-    const pos = [];
+    const pos: number[] = [];
     for (const [i, j] of [[0, 2], [1, 2], [0, 3], [1, 3]]) pos.push(f[i], f[j] * up.y, f[j] * up.z);
     this.base = this.add(this.parts[0], pos, [0, 1, 2, 2, 1, 3], 20);
     if (id === 'candle') this.base.material.uniforms.own = { value: new THREE.Vector3() };
@@ -247,15 +350,15 @@ class Card {
   }
 
   /** Where a point of the lamp lies in its file. */
-  inFile({ f, wide, high, y }, px, py, pz) {
+  inFile({ f, wide, high, y }: CardPart, px: number, py: number, pz: number): [number, number] {
     const [a, b] = project(this.view, px, py, pz);
     return [(a - f[0]) / wide, 1 - (y + f[3] - b) / high];
   }
 
-  add(part, pos, idx, order) {
+  add(part: CardPart, pos: number[], idx: number[], order: number): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    const uv = [];
+    const uv: number[] = [];
     const { f, wide } = part;
     for (let i = 0; i < pos.length; i += 3) uv.push(...this.inFile(part, pos[i], pos[i + 1], pos[i + 2]));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -269,10 +372,10 @@ class Card {
   }
 
   // The candle in slices: its foot and its top as they were taken, the shaft between them shortening as it burns down.
-  addCandle() {
+  addCandle(): void {
     const d = this.view === VIEWS.table ? 1.5 : 0;
     const w = this.view === VIEWS.table ? 1.6 : 1.7;
-    this.rows = (tall) => {
+    this.rows = (tall: number): [number, number][] => {
       const top = CANDLE.socket + tall;
       const under = Math.max(0, tall - 0.8); // what's left below the rim
       const head = Math.min(2.2, under * 0.7);
@@ -289,14 +392,14 @@ class Card {
     };
     const rows = this.rows(CANDLE.full);
     // (its axis leans away from the middle of the screen, seen from above)
-    const x = (z) => 0;
+    const x = (_z: number): number => 0;
     const pos = rows.flatMap(([y, z]) => [x(z) - w, y, z, x(z) + w, y, z]);
     const idx = rows.slice(1).flatMap((_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 2, 2 * i + 1, 2 * i + 3]);
     this.shaft = this.add(this.parts[1], pos, idx, 21);
   }
 
-  addFlame() {
-    const F = FLAMES[this.id];
+  addFlame(): void {
+    const F = FLAMES[this.id]!;
     this.fu = {
       lamp: { value: this.group.matrix },
       toLamp: { value: new THREE.Matrix4() },
@@ -330,7 +433,7 @@ class Card {
     this.group.add(this.smoke);
   }
 
-  load(app) {
+  load(app: LampShowApp): void {
     this.map = 'loading';
     new THREE.TextureLoader()
       .loadAsync(`assets/light/${this.name}.webp`)
@@ -345,24 +448,28 @@ class Card {
       });
   }
 
-  /** As it is this moment. l: the light (lights.js); m: the lamp's space to the room; show: how much of it is there. */
-  update(l, m, show) {
+  /** As it is this moment. l: the light (lights.ts); m: the lamp's space to the room; show: how much of it is there. */
+  update(l: Light, m: THREE.Matrix4, show: number): void {
     const { u } = this;
     this.group.matrix.copy(m);
     this.group.matrixWorldNeedsUpdate = true;
     u.show.value = show;
     u.day.value.copy(_day);
     // its own light against how it was taken: its strength, and how much warmer or cooler
-    kelvinColor(LIGHTS[this.id].warmth[2], _c);
+    kelvinColor(LIGHTS[this.id].warmth![2], _c);
     const k = Math.pow(l.shine, 0.85);
     u.own.value.set((l.color.r / _c.r) * k, (l.color.g / _c.g) * k, (l.color.b / _c.b) * k);
-    if (this.shaft) this.base.material.uniforms.own.value.copy(u.own.value).multiplyScalar(Math.min(4, ((CANDLE.full + 1) / (l.tall + 1)) ** 1.5));
-    if (this.shaft && Math.abs((this.tall ?? 99) - l.tall) > 0.004) {
-      this.tall = l.tall;
+    if (this.shaft) {
+      const c = l as Candle;
+      this.base.material.uniforms.own.value.copy(u.own.value).multiplyScalar(Math.min(4, ((CANDLE.full + 1) / (c.tall + 1)) ** 1.5));
+    }
+    if (this.shaft && Math.abs((this.tall ?? 99) - (l as Candle).tall) > 0.004) {
+      const c = l as Candle;
+      this.tall = c.tall;
       const { position: p, glow } = this.shaft.geometry.attributes;
-      const gone = CANDLE.full - l.tall;
+      const gone = CANDLE.full - c.tall;
       const slim = 1 - 0.05 * Math.min(1, gone); // (a run of wax at its edge isn't there in what lies higher up)
-      this.rows(l.tall).forEach(([y, z], i) => {
+      this.rows!(c.tall).forEach(([y, z], i) => {
         for (const j of [2 * i, 2 * i + 1]) {
           p.setY(j, y);
           p.setZ(j, z);
@@ -371,26 +478,29 @@ class Card {
       });
       p.needsUpdate = glow.needsUpdate = true;
     }
-    if (!this.flame) return;
-    const F = FLAMES[this.id];
+    if (!this.flame || !this.fu || !this.su || !this.smoke) return;
+    const fl = l as FlamedLight;
+    const F = FLAMES[this.id]!;
     const f = this.fu;
-    const z = this.id === 'candle' ? CANDLE.socket + l.tall + F.from : F.from;
+    const z = this.id === 'candle' ? CANDLE.socket + (l as Candle).tall + F.from : F.from;
     f.at.value.set(this.id === 'candle' ? 0.05 : 0, 0, z);
     f.toLamp.value.copy(m).invert();
-    f.fire.value = Math.max(0, l.fire) * l.flame.tall;
-    f.glow.value = l.flame.glow * Math.pow(l.s.brightness, 0.6);
-    f.lean.value = l.flame.lean * l.side;
-    f.ember.value = l.smoke >= 0 ? Math.exp(-l.smoke * 1.4) * 0.9 : 0;
-    f.color.value.set(1, 0.75 + 0.5 * (l.color.g - 0.5), 0.62 * l.color.b + 0.32);
-    this.flame.visible = l.fire > 0.004 || f.ember.value > 0.01;
-    this.smoke.visible = l.smoke >= 0 && l.smoke < 4.5;
-    this.su.since.value = Math.max(0, l.smoke);
+    f.fire.value = Math.max(0, fl.fire) * fl.flame.tall;
+    f.glow.value = fl.flame.glow * Math.pow(fl.s.brightness!, 0.6);
+    f.lean.value = fl.flame.lean * fl.side!;
+    f.ember.value = fl.smoke >= 0 ? Math.exp(-fl.smoke * 1.4) * 0.9 : 0;
+    f.color.value.set(1, 0.75 + 0.5 * (fl.color.g - 0.5), 0.62 * fl.color.b + 0.32);
+    this.flame.visible = fl.fire > 0.004 || f.ember.value > 0.01;
+    this.smoke.visible = fl.smoke >= 0 && fl.smoke < 4.5;
+    this.su.since.value = Math.max(0, fl.smoke);
     this.smoke.position.set(0.1, 0, z + 0.4);
   }
 
-  dispose() {
-    if (this.map && this.map.dispose) this.map.dispose();
-    this.group.traverse((o) => o.geometry && o.geometry.dispose());
+  dispose(): void {
+    if (this.map && this.map !== 'loading' && this.map.dispose) this.map.dispose();
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.geometry) o.geometry.dispose();
+    });
   }
 }
 
@@ -398,20 +508,24 @@ class Card {
 const BRASS = new THREE.Color(0.3, 0.2, 0.08);
 const WAX = new THREE.Color(0.75, 0.68, 0.52);
 // what stands on the ground of each, in round slabs: how wide, from, to (cm) and its colour (stage.js)
-const BOXES = {
-  candle: (l) => [[3.6, 0, 0.4, BRASS], [5.5, 0.6, 1.2, BRASS], [1.1, 0.4, CANDLE.socket + l.tall, WAX]],
+const BOXES: Partial<Record<LightId, (l: Light) => LampSlab[]>> = {
+  candle: (l) => [[3.6, 0, 0.4, BRASS], [5.5, 0.6, 1.2, BRASS], [1.1, 0.4, CANDLE.socket + (l as Candle).tall, WAX]],
   oil: () => [[5.1, 0, 0.8, BRASS], [1.5, 0.8, 4, BRASS], [4.1, 4.2, 6.9, BRASS], [2.5, 7.8, 10.4, BRASS]],
   desk: () => [[5.9, 0, 0.9, BRASS], [0.6, 0.9, 17, BRASS]],
 };
 
 export class LampShow {
-  constructor(app) {
+  app: LampShowApp;
+  group: THREE.Group;
+  cards: Record<string, Card>;
+
+  constructor(app: LampShowApp) {
     this.app = app;
     this.group = new THREE.Group();
     this.cards = {};
   }
 
-  card(id, view) {
+  card(id: LampId, view: LampView): Card | null {
     const k = `${id}-${view}`;
     if (!FILES[k]) return null;
     if (!this.cards[k]) {
@@ -421,8 +535,8 @@ export class LampShow {
     return this.cards[k];
   }
 
-  /** Every frame, after the lights have been placed (lighting.js). */
-  update() {
+  /** Every frame, after the lights have been placed (lighting.ts). */
+  update(): void {
     const { lighting } = this.app;
     for (const c of Object.values(this.cards)) c.group.visible = false;
     const { dome, key } = roomLight;
@@ -431,29 +545,30 @@ export class LampShow {
     for (const l of lighting.active) {
       if (!BOXES[l.id] || !l.stands) continue;
       const here = l.there;
-      ['front', 'table'].forEach((view, i) => {
+      (['front', 'table'] as const).forEach((view, i) => {
         const show = here * (i ? smoothstep(0.66, 1, lighting.at) : 1 - smoothstep(0, 0.34, lighting.at));
         if (show <= 0.003) return;
-        const c = this.card(l.id, view);
+        const c = this.card(l.id as LampId, view);
         if (!c) return;
         if (c.map === undefined) c.load(this.app);
         if (!c.map || c.map === 'loading') return;
         c.group.visible = true;
-        c.update(l, l.stands[i], show);
+        c.update(l, l.stands![i], show);
       });
     }
   }
 
   /** What stands on the shelf's ground, for its shade and its mirror image (shelf.js → stage.js). */
-  boxes() {
-    const out = [];
+  boxes(): LampBox[] {
+    const out: LampBox[] = [];
     const { lighting } = this.app;
     if (lighting.at > 0.3) return out;
     for (const l of lighting.active) {
-      if (!BOXES[l.id] || !l.feet || !l.placed || l.there < 0.4) continue;
+      const boxFn = BOXES[l.id];
+      if (!boxFn || !l.feet || !l.placed || l.there < 0.4) continue;
       const p = l.feet[0];
-      const s = l.scale;
-      for (const [w, y0, y1, color] of BOXES[l.id](l)) out.push({ x: p.x, z: p.z, yaw: 0, w: w * s, t: -1, y0: p.y + y0 * s, y1: p.y + y1 * s, color });
+      const s = l.scale!;
+      for (const [w, y0, y1, color] of boxFn(l)) out.push({ x: p.x, z: p.z, yaw: 0, w: w * s, t: -1, y0: p.y + y0 * s, y1: p.y + y1 * s, color });
     }
     return out;
   }

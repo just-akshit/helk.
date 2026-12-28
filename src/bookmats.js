@@ -2,7 +2,7 @@
 // lightfield.js (a light map on the pages, per vertex elsewhere) instead of the scene's lamps.
 
 import * as THREE from 'three';
-import { NARC } from './block.js';
+import { NARC } from './block.ts';
 import { ROWS } from './lightfield.js';
 import { LEAF_GLSL, SHADE_GLSL } from './airleaf.js';
 import { roomUniforms, ROOM_GLSL } from './room.ts';

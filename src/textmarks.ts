@@ -3,7 +3,7 @@
 
 import { MARKER_COLORS, TOOL_KIND } from './ink.js';
 import { boxes, readPage } from './text.js';
-import { alongLine, markHigh } from './words.js';
+import { alongLine, markHigh } from './words.ts';
 
 export type RgbColor = readonly number[];
 

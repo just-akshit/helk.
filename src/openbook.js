@@ -10,7 +10,7 @@
 
 import { knocked } from './years.js';
 import * as THREE from 'three';
-import { BlockShape, NARC, NLAY, STATIONS } from './block.js';
+import { BlockShape, NARC, NLAY, STATIONS } from './block.ts';
 import { SpineMesh, boardGeometry } from './book3d.js';
 import { Bulk, LightField, cone, daylight, lightPoints } from './lightfield.js';
 import { LeafLight, LeafShade, Rest } from './airleaf.js';

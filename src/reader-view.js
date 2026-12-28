@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { NR } from './airleaf.js';
 import { clamp, lerp } from './anim.ts';
-import { NARC, STATIONS } from './block.js';
+import { NARC, STATIONS } from './block.ts';
 import { FLAG } from './markers.ts';
 import { DEG } from './reader-common.ts';
 

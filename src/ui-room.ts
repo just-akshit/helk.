@@ -1,6 +1,6 @@
 // The room: what light you read by, the wall, the board the books stand on.
 import { ICON, nameIt } from './icons.ts';
-import { DIM, LIGHTS } from './lighting.js';
+import { DIM, LIGHTS } from './lighting.ts';
 import { PLANK_STYLES } from './shelfdeco.ts';
 import { WALLS } from './palette.ts';
 import { themePalette } from './textures.ts';
