@@ -4,7 +4,7 @@
 
 import { flat } from './plays.js';
 
-const CASTS = [
+const CASTS: [string, string, string][] = [
   ['Aeschylus', 'Supplices|Suppliants|Suppliant Women|Ἱκέτιδες|supplicants', 'Χορός 129|Δαναός 20|Βασιλεύς 57|Κῆρυξ 18|Χορός Δαναΐδων 2|Χορὸς Θεραπαινῶν 2|Δαναΐς 4|Θεράπαινα 4'],
   ['Aeschylus', 'Persae|Persians|Πέρσαι', 'Χορός 100|Ἄτοσσα 36|Ἄγγελος 16|Εἴδωλον Δαρείου 1|Δαρεῖος 20|Ξέρξης 38'],
   ['Aeschylus', 'Prometheus vinctus|Prometheus Bound|Προμηθεὺς δεσμώτης', 'Κράτος 17|Ἥφαιστος 16|Προμηθεύς 86|Χορός 46|Ὠκεανός 10|Ἰώ 28|Ἑρμῆς 16'],
@@ -82,13 +82,13 @@ const CASTS = [
 ];
 
 /** The play a story is, if it is one of them: { poet, titles, names: [{ n, count }] }, or null. */
-export function castOf(story) {
+export function castOf(story: { title?: string | null; subtitle?: string | null; author?: string | null }) {
   const t = flat(story.title || '') + ' ' + flat(story.subtitle || '');
   if (t.length < 4) return null;
   const by = flat(story.author || '');
-  const poets = { aeschylus: 'aeschylus αισχυλοσ', sophocles: 'sophocles σοφοκλησ', euripides: 'euripides ευριπιδησ', aristophanes: 'aristophanes αριστοφανησ', plato: 'plato πλατων' };
+  const poets: Record<string, string> = { aeschylus: 'aeschylus αισχυλοσ', sophocles: 'sophocles σοφοκλησ', euripides: 'euripides ευριπιδησ', aristophanes: 'aristophanes αριστοφανησ', plato: 'plato πλατων' };
   const hits = CASTS.filter(([a, titles]) => titles.split('|').some((x) => t.split(' ').some((q) => q === flat(x) || (flat(x).length > 5 && q.includes(flat(x))))) && (!by || poets[flat(a)].split(' ').some((p) => by.includes(p.slice(0, 7)))));
   if (hits.length !== 1) return null;
   const [poet, titles, names] = hits[0];
-  return { key: CASTS.indexOf(hits[0]), poet, titles: titles.split('|'), names: names.split('|').map((x) => ({ n: x.replace(/ \d+$/, ''), count: +x.match(/\d+$/)[0] })) };
+  return { key: CASTS.indexOf(hits[0]), poet, titles: titles.split('|'), names: names.split('|').map((x) => ({ n: x.replace(/ \d+$/, ''), count: +x.match(/\d+$/)![0] })) };
 }

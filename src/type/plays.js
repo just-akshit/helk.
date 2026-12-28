@@ -9,7 +9,7 @@
 //   what is done, not said   { k: 'p', cls: 'stage', runs }        a strophe's name   { k: 'p', cls: 'strophe', runs }
 // How they look is the compositor's business (compose.js: manner, rowsOf).
 
-import { castOf } from './casts.js';
+import { castOf } from './casts.ts';
 import { I } from './faces.js';
 import { restore } from './scenes.js';
 

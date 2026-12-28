@@ -3,7 +3,7 @@
 // to speak in it. Two editions differ by a word here and there, but hardly in that: so the pieces of the text are laid along
 // the play, each to as many of its lines as it is long, in the way that fits best on the whole.
 
-import { castOf } from './casts.js';
+import { castOf } from './casts.ts';
 
 const flat = (s) => s.normalize('NFD').replace(/[\p{M}\s.’'ʹ]+/gu, '').toLowerCase().replace(/ς/g, 'σ');
 
