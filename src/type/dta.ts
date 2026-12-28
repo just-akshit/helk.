@@ -11,17 +11,14 @@ import { open, quoted, tongue } from './txt.ts';
 
 import type { MarkupElement, MarkupNode } from './markup.ts';
 
-/** Mutable runs include note calls and secondary page numbers. */
-export interface DtaRun { t?: string; s: number; n?: string; sec?: number; page?: string; br?: 1 }
-interface BlockFields {
-  runs?: DtaRun[]; cls?: string; align?: string; who?: string; flat?: number;
-  play?: 1; in?: number; gap?: boolean; no?: string; first0?: DtaRun[];
-  lvl?: number; lvl0?: number; depth?: number; open?: boolean; toc?: boolean;
-}
+/** Optional numeric fields retain the original arithmetic/bitwise coercion.
+ * DTA mutates the same blocks and note runs as its TEI caller. */
+import type { TeiRun, TeiBlock } from './tei.ts';
+export type DtaRun = TeiRun;
+type BlockFields = Omit<TeiBlock, 'k' | 'runs'> & { runs?: DtaRun[] };
 export type DtaParagraph = BlockFields & { k: 'p'; runs: DtaRun[] };
 export type DtaHeading = BlockFields & { k: 'h'; runs: DtaRun[]; lvl: number; lvl0: number; depth: number };
-export type DtaBlock = DtaParagraph | DtaHeading | (BlockFields & { k: 'hr' }) |
-  (BlockFields & { k: 'table'; rows: { runs: DtaRun[] }[][]; bare: boolean });
+export type DtaBlock = TeiBlock;
 export interface DtaStory {
   title: string; subtitle?: string; author: string; lang: string; year: number | '';
   blocks: DtaBlock[]; notes: Map<string, DtaParagraph[]>; rights: string[]; others: string[];
@@ -55,7 +52,7 @@ const TIED = '\u0004'; // (… in the middle of a word, and its hyphen is gone a
 const PAGE = '\u0005';
 const page = (n: string): DtaRun[] => [{ t: n, s: SUP | LNUM, sec: 1 }, { t: '\u2009', s: 0, sec: 1 }];
 
-export function readDta(root: MarkupElement, story: DtaStory, name = '') {
+export function readDta<S extends DtaStory>(root: MarkupElement, story: S, name = '') {
   const head = one(root, 'teiheader');
   const text = one(root, 'text') || root;
   header(head, story, name);
@@ -269,7 +266,7 @@ export function readDta(root: MarkupElement, story: DtaStory, name = '') {
   };
 
   const titled = (h: MarkupElement, depth: number) => {
-    const runs = inline(h).map((r) => (r.t === undefined || r.sec ? r : { ...r, s: r.s & ~(WIDE | B | SUP | SUB) })).filter((r) => !r.sec);
+    const runs = inline(h).map((r) => (r.t === undefined || r.sec ? r : { ...r, s: r.s! & ~(WIDE | B | SUP | SUB) })).filter((r) => !r.sec);
     if (!said(runs).trim()) return null;
     const b: DtaHeading = { k: 'h', lvl: Math.min(3, depth), lvl0: depth + 1, depth, open: depth === 0, runs };
     // (a rule or three stars before it have done their work)
@@ -364,7 +361,7 @@ export function readDta(root: MarkupElement, story: DtaStory, name = '') {
   });
   // (headings that start at the second or third level start at the first)
   const least = Math.min(...blocks.filter((b) => b.k === 'h' && b.toc !== false).map((b) => b.depth!), 9);
-  if (least && least < 9) for (const b of blocks) if (b.k === 'h') Object.assign(b, { depth: b.depth - least, lvl: Math.max(0, b.lvl - least), lvl0: b.lvl0 - least, open: b.depth - least === 0 });
+  if (least && least < 9) for (const b of blocks) if (b.k === 'h') Object.assign(b, { depth: b.depth! - least, lvl: Math.max(0, b.lvl! - least), lvl0: b.lvl0! - least, open: b.depth! - least === 0 });
   const every = [...blocks, ...[...story.notes.values()].flat()];
   if (every.some((b) => b.runs && b.runs.some((r) => r.t && r.t.includes('"')))) for (const b of every) for (const r of b.runs || []) if (r.t) r.t = quoted(r.t, story.lang);
   if (play && blocks.some((b) => b.who)) {

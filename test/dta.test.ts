@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { isDta, readDta, type DtaStory, type DtaRun } from '../src/type/dta.ts';
 import { parse, textOf, all, type TextContentNode } from '../src/type/markup.ts';
 import type { MdStory } from '../src/type/md.ts';
-import { readTei } from '../src/type/tei.js';
+import { readTei } from '../src/type/tei.ts';
 import { isDta as wasDta, readDta as wasRead } from './fixtures/dta-original.js';
 import { dtaCases } from './fixtures/dta-cases.ts';
 export const freshDta = (): DtaStory => ({ title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), rights: [], others: [] });

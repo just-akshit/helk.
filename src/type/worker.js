@@ -7,7 +7,7 @@ import { decodeText, noText, readTxt } from './txt.ts';
 import { readEpub } from './epub.js';
 import { inflate } from './faces.js';
 import { haveScenes, setScenes } from './scenes.js';
-import { isReadingFile, isTei, readReadingFile, readTei } from './tei.js';
+import { isReadingFile, isTei, readReadingFile, readTei } from './tei.ts';
 import { Book, plainOf } from './compose.js';
 import { Columns } from './columns.js';
 

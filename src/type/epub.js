@@ -8,7 +8,7 @@ import { unzip, parse, parseCss, Styles, one, all, walk, textOf } from './markup
 import { free, isChapter, open, quoted, tongue, declared, NAMES } from './txt.ts';
 import { asPlay, asStage, namesIn } from './plays.js';
 import { counted } from './prose.js';
-import { fromLibrary, libraryOf } from './tei.js';
+import { fromLibrary, libraryOf } from './tei.ts';
 import { closeUp, dropEmptyHeads, emphasised, gatherNotes, listedHeads, noEnd, noSmallPrint, noTitleTwice, oldPages, ownContents, printed, slanted, talkers } from './gather.js';
 
 const BLOCK = new Set('p div section article aside header footer main blockquote h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table figure figcaption hr pre center nav form address tr td th tbody thead caption body details summary'.split(' '));
