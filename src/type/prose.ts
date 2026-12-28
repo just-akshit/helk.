@@ -7,7 +7,7 @@
 
 import { B, I, LNUM, SUP, WIDE } from './faces.ts';
 import { greekNumber } from './letters.ts';
-import { capitals, rolesOf, speakersIn, wordsOf } from './plays.js';
+import { capitals, rolesOf, speakersIn, wordsOf } from './plays.ts';
 
 export interface PathSegment {
   k: string;

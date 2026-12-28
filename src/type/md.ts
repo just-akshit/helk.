@@ -1,8 +1,8 @@
 // Markdown as a story (see txt.js, which hands it over): what its marks mean is set, the marks themselves are not.
 
 import { I, B, SUP, LNUM } from './faces.ts';
-import { gatherNotes, noEnd, oldPages, said } from './gather.js';
-import { asPlay, fromRows } from './plays.js';
+import { gatherNotes, noEnd, oldPages, said } from './gather.ts';
+import { asPlay, fromRows } from './plays.ts';
 import { fromReferences, lead } from './prose.ts';
 import { nice, open, tidy, tongue } from './txt.ts';
 

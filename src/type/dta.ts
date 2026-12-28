@@ -4,7 +4,7 @@
 
 import { B, I, LNUM, SC, SUB, SUP, WIDE } from './faces.ts';
 import { all, one, textOf } from './markup.ts';
-import { asPlay, longNames, nameOf, namesIn, rolesOf } from './plays.js';
+import { asPlay, longNames, nameOf, namesIn, rolesOf } from './plays.ts';
 import { bookName, parted } from './prose.ts';
 import { open, quoted, tongue } from './txt.ts';
 

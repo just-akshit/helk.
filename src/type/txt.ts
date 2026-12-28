@@ -44,9 +44,9 @@ interface TitleCandidate { score: number; t: string; k: string; c: number }
 type Legend = { [mark: string]: number | boolean | undefined };
 
 import { I, B, SC, SUP, LNUM, WIDE } from './faces.ts';
-import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.js';
+import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.ts';
 import { isMarkdown, readMd } from './md.ts';
-import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
+import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.ts';
 import { counted, fromReferences, isNotes } from './prose.ts';
 export { decodeText, noText } from './letterset.ts';
 

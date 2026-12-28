@@ -4,11 +4,11 @@
 import { CURIOS, lookFor, suggest } from './styles.ts';
 import { prepare, type Look as PrepareLook, type StoryRun } from './load.ts';
 import { decodeText, noText, readTxt } from './txt.ts';
-import { readEpub } from './epub.js';
+import { readEpub } from './epub.ts';
 import { inflate } from './faces.ts';
 import { haveScenes, setScenes } from './scenes.ts';
 import { isReadingFile, isTei, readReadingFile, readTei } from './tei.ts';
-import { Book, plainOf } from './compose.js';
+import { Book, plainOf, type ComposeLook } from './compose.ts';
 import { Columns } from './columns.ts';
 
 interface WorkerFile {
@@ -216,7 +216,7 @@ async function set({ key, file, choice, only = 0, cover = false }: SetRequest, s
   if (!story) return { need: true };
   const look = lookFor(choice || {}, story) as Look;
   const { type, hyphens } = await prepare(look, story, { bin, text });
-  const book = (look.columnar ? new Columns(story, look, type) : new Book(story, look, type, hyphens)) as unknown as {
+  const book = (look.columnar ? new Columns(story, look, type) : new Book(story, look as unknown as ComposeLook, type, hyphens)) as unknown as {
     make(opts: { only: number; step: (x: number) => void }): MadeBook;
   };
   const made = book.make({ only, step: (x: number) => step(0.3 + 0.6 * x) });

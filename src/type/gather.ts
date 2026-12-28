@@ -5,13 +5,83 @@
 import { I, SUP, LNUM } from './faces.ts';
 import { quotedSigns } from './txt.ts';
 
-export const said = (b) => (b.runs || []).map((r) => (r.br ? ' ' : r.t || '')).join('');
+export interface GatherRun {
+  t?: string;
+  s?: number;
+  n?: string;
+  br?: 1;
+  im?: string;
+  sec?: number;
+}
+
+export interface GatherCell {
+  runs: GatherRun[];
+}
+
+export interface GatherBlock {
+  k: string;
+  runs?: GatherRun[];
+  cap?: GatherRun[];
+  rows?: GatherCell[][];
+  cls?: string;
+  in?: number;
+  flat?: number;
+  align?: string;
+  gap?: boolean;
+  toc?: boolean;
+  join?: boolean;
+  open?: boolean;
+  lvl?: number;
+  tag?: number;
+  depth?: number;
+  speaker?: number;
+}
+
+export interface GatherStory {
+  blocks: GatherBlock[];
+  notes: Map<string, GatherBlock[]>;
+  lang?: string;
+  title: string;
+  subtitle?: string;
+  author?: string;
+  others: string[];
+  eul?: boolean;
+  han?: boolean;
+}
+
+interface NoteBody {
+  id?: string;
+  i: number;
+  to: number;
+  plain?: number;
+  blocks: GatherBlock[];
+  rest?: GatherRun[];
+}
+
+interface NoteCall {
+  i: number;
+  at: number;
+  len: number;
+}
+
+interface MarkedCall extends NoteCall {
+  key: string;
+}
+
+interface UnderResult {
+  marks: Map<number, number>;
+  begun: number;
+  on: boolean;
+  ends: boolean;
+}
+
+export const said = (b: { runs?: GatherRun[] }): string => (b.runs || []).map((r) => (r.br ? ' ' : r.t || '')).join('');
 const NOTE_AT = /^\s*\[\s*(?:(?:Footnote|Fußnote|Fussnote|Anmerkung|Anm\.|Note|Nota)\s*(\d{1,4}|[A-Za-z]|[*†‡§]{1,3})?\s*[:.]?|(\d{1,4}|[a-z]|[*†‡§]{1,3})\])\s*/;
 const CALL = /\s*\[(\d{1,4}|[A-Za-z]|[*†‡§]{1,3})\]/g;
 
 /** The part of some runs from letter a to letter b. */
-export function part(runs, a, b = Infinity) {
-  const out = [];
+export function part<T extends GatherRun>(runs: T[], a: number, b = Infinity): T[] {
+  const out: T[] = [];
   let at = 0;
   for (const r of runs) {
     const n = r.t ? r.t.length : 0;
@@ -25,18 +95,18 @@ export function part(runs, a, b = Infinity) {
   }
   return out;
 }
-const letters = (runs) => runs.reduce((n, r) => n + (r.t ? r.t.length : 0), 0);
-const trimmed = (runs) => {
+const letters = (runs: GatherRun[]): number => runs.reduce((n, r) => n + (r.t ? r.t.length : 0), 0);
+const trimmed = <T extends GatherRun>(runs: T[]): T[] => {
   const out = runs.map((r) => ({ ...r }));
   while (out.length && out[0].t !== undefined && !out[0].t.trim()) out.shift();
-  while (out.length && out[out.length - 1].t !== undefined && !out[out.length - 1].t.trim()) out.pop();
+  while (out.length && out[out.length - 1].t !== undefined && !out[out.length - 1].t!.trim()) out.pop();
   if (out[0]?.t) out[0].t = out[0].t.trimStart();
-  if (out[out.length - 1]?.t) out[out.length - 1].t = out[out.length - 1].t.trimEnd();
+  if (out[out.length - 1]?.t) out[out.length - 1].t = out[out.length - 1].t!.trimEnd();
   return out;
 };
 
 /** How deep in brackets a text ends, begun at depth d; −1 the place where depth 0 is reached (`at`). */
-function closes(t, from, d) {
+function closes(t: string, from: number, d: number): { at: number; d: number } {
   for (let i = from; i < t.length; i++) {
     if (t[i] === '[') d++;
     else if (t[i] === ']' && --d === 0) return { at: i, d: 0 };
@@ -50,9 +120,9 @@ function closes(t, from, d) {
  * gathered at the end, to the calls in their order.
  */
 /** Spaces that no line may be broken at: before “!” and “?” in French; three points with spaces between them are one sign. */
-export function closeUp(story) {
+export function closeUp(story: GatherStory): void {
   const fr = /^fr/.test(story.lang || '');
-  const every = [...story.blocks, ...[...story.notes.values()].flat()].flatMap((b) => [b.runs, b.cap, ...(b.rows || []).flat().map((c) => c.runs)]).filter(Boolean);
+  const every = [...story.blocks, ...[...story.notes.values()].flat()].flatMap((b) => [b.runs, b.cap, ...(b.rows || []).flat().map((c) => c.runs)]).filter((r): r is GatherRun[] => Boolean(r));
   for (const runs of every) for (const r of runs) {
     if (!r.t) continue;
     if (/\. \. ?\./.test(r.t)) r.t = r.t.replace(/\s?\. \. ?\.(?! ?\.)/g, '…');
@@ -61,21 +131,21 @@ export function closeUp(story) {
 }
 
 const HIGH = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-const low = (t) => [...t].map((c) => HIGH.indexOf(c)).join('');
+const low = (t: string): string => [...t].map((c) => HIGH.indexOf(c)).join('');
 /**
  * “1. …”, “(1) …”, “¹ …” one under the other after “Notes”, and [1], (1) or ¹ in the text: as if all of them were written
  * [1]. Only where nearly every number is called, in its order.
  */
-function likeOthers(story) {
+function likeOthers(story: GatherStory): void {
   const { blocks } = story;
   const LIST = /^\W*(?:foot|end)?(?:notes?|notizen|fu(?:ß|ss)noten|anmerkungen|note|notas|примечания|przypisy|noten|noter|references)\W*$/i;
   const NO = /^\s*(?:\((\d{1,3})\)|(\d{1,3})[.)]|([⁰¹²³⁴-⁹]{1,3})[.)]?)\s*(?:\^\s*)?/;
   const HAS = /[⁰¹²³⁴-⁹]/;
-  const no = (m) => (m ? +(m[1] || m[2] || low(m[3])) : 0);
+  const no = (m: RegExpMatchArray | null): number => (m ? +(m[1] || m[2] || low(m[3])) : 0);
   for (let i = 0; i < blocks.length; i++) {
     if (!blocks[i].runs || said(blocks[i]).length > 30 || !LIST.test(said(blocks[i]))) continue;
     // (from here on: 1, 2, 3 …)
-    const own = [];
+    const own: { n: number; k: number; cut: number }[] = [];
     let k = i + 1;
     for (; k < blocks.length && blocks[k].k === 'p' && blocks[k].runs; k++) {
       const m = said(blocks[k]).match(NO);
@@ -87,20 +157,28 @@ function likeOthers(story) {
     while (from > 0 && !(blocks[from].runs && LIST.test(said(blocks[from])) && said(blocks[from]).length < 30)) from--;
     const text = blocks.slice(Math.max(0, from), i).filter((b) => b.k === 'p' && b.runs);
     const all = text.map(said).join('\n');
-    const ways = [[/\[(\d{1,3})\]/g, (m) => +m[1]], [/([⁰¹²³⁴-⁹]{1,3})/g, (m) => +low(m[1])], [/(?<=[\p{L}.,;:!?”"’'»])\s?\((\d{1,3})\)/gu, (m) => +m[1]]];
+    const ways: [RegExp, (m: RegExpMatchArray | string[]) => number][] = [
+      [/\[(\d{1,3})\]/g, (m) => +m[1]],
+      [/([⁰¹²³⁴-⁹]{1,3})/g, (m) => +low(m[1])],
+      [/(?<=[\p{L}.,;:!?”"’'»])\s?\((\d{1,3})\)/gu, (m) => +m[1]],
+    ];
     const want = new Set(own.map((o) => o.n));
     const way = ways.find(([re, val]) => new Set([...all.matchAll(re)].map(val).filter((n) => want.has(n))).size >= 0.75 * want.size);
     if (!way) continue;
-    if (way !== ways[0]) for (const b of text) b.runs = b.runs.map((r) => (r.t ? { ...r, t: r.t.replace(way[0], (...m) => (want.has(way[1](m)) ? `[${way[1](m)}]` : m[0])) } : r));
+    if (way !== ways[0]) for (const b of text) b.runs = b.runs!.map((r) => (r.t ? { ...r, t: r.t.replace(way[0], (...m: string[]) => (want.has(way[1](m)) ? `[${way[1](m)}]` : m[0])) } : r));
     for (const o of own) {
       const b = blocks[o.k];
-      blocks[o.k] = { k: 'p', runs: [{ t: `[${o.n}] `, s: 0 }, ...trimmed(part(b.runs, o.cut))] };
+      blocks[o.k] = { k: 'p', runs: [{ t: `[${o.n}] `, s: 0 }, ...trimmed(part(b.runs!, o.cut))] };
     }
     i = k - 1;
   }
   // (one under the other without such a line before them: only the raised ones are sure)
   if (blocks.some((b) => b.k === 'p' && b.runs && /^\s*[⁰¹²³⁴-⁹]{1,3}\s*\p{Lu}/u.test(said(b)))) {
-    const own = new Map(blocks.map((b, i) => [i, b.k === 'p' && b.runs ? said(b).match(/^\s*([⁰¹²³⁴-⁹]{1,3})\s*(?=\S)/) : null]).filter(([, m]) => m));
+    const own = new Map(
+      blocks
+        .map((b, i) => [i, b.k === 'p' && b.runs ? said(b).match(/^\s*([⁰¹²³⁴-⁹]{1,3})\s*(?=\S)/) : null] as const)
+        .filter((entry): entry is readonly [number, RegExpMatchArray] => entry[1] !== null),
+    );
     const want = new Set([...own.values()].map((m) => +low(m[1])));
     const got = new Set(blocks.filter((b, i) => b.k === 'p' && b.runs && !own.has(i)).flatMap((b) => [...said(b).matchAll(/[⁰¹²³⁴-⁹]{1,3}/g)].map((m) => +low(m[0]))));
     if (own.size > 1 && [...want].filter((n) => got.has(n)).length >= 0.75 * want.size) {
@@ -114,14 +192,14 @@ function likeOthers(story) {
   }
 }
 
-export function gatherNotes(story) {
+export function gatherNotes(story: GatherStory): void {
   likeOthers(story);
   const { blocks } = story;
-  const bodies = []; // { id, from, to (blocks), notes: [block] }
-  const isRuns = (b) => b.k === 'p' && b.runs;
-  const calls = new Map(); // id → [{ i, at }] in the order they come
-  const inBody = new Set();
-  const direct = [];
+  const bodies: NoteBody[] = []; // { id, from, to (blocks), notes: [block] }
+  const isRuns = (b: GatherBlock): boolean => b.k === 'p' && Boolean(b.runs);
+  const calls = new Map<string, NoteCall[]>(); // id → [{ i, at }] in the order they come
+  const inBody = new Set<number>();
+  const direct: { x: NoteBody; c: NoteCall }[] = [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (!isRuns(b)) continue;
@@ -129,7 +207,7 @@ export function gatherNotes(story) {
     const m = t.match(NOTE_AT);
     if (!m) continue;
     if (m[2]) {
-      bodies.push({ id: m[2], i, to: i, plain: 1, blocks: [{ ...b, runs: trimmed(part(b.runs, m[0].length)) }] });
+      bodies.push({ id: m[2], i, to: i, plain: 1, blocks: [{ ...b, runs: trimmed(part(b.runs!, m[0].length)) }] });
       continue;
     }
     // (over several paragraphs, if its bracket is only closed there)
@@ -137,23 +215,23 @@ export function gatherNotes(story) {
     let to = i;
     while (c.at < 0 && to + 1 < blocks.length && to < i + 14 && isRuns(blocks[to + 1])) c = closes(said(blocks[++to]), 0, c.d);
     if (c.at < 0) to = i;
-    const list = [];
+    const list: GatherBlock[] = [];
     for (let k = i; k <= to; k++) {
-      const runs = trimmed(part(blocks[k].runs, k === i ? m[0].length : 0, k === to && c.at >= 0 ? c.at : Infinity));
+      const runs = trimmed(part(blocks[k].runs!, k === i ? m[0].length : 0, k === to && c.at >= 0 ? c.at : Infinity));
       if (runs.length) list.push({ ...blocks[k], runs });
     }
-    const rest = c.at >= 0 ? trimmed(part(blocks[to].runs, c.at + 1)) : [];
+    const rest = c.at >= 0 ? trimmed(part(blocks[to].runs!, c.at + 1)) : [];
     bodies.push({ id: m[1] || '', i, to, blocks: list, rest });
     i = to;
   }
   for (const x of bodies) for (let k = x.i; k <= x.to; k++) inBody.add(k);
   // “* Man hört …” under the paragraph in which a word has a star
   const STAR = /^(\*{1,4}|[†‡])\)?\s*(?=[\p{Lu}„“"‘«_\d])/u;
-  const starred = new Map();
+  const starred = new Map<string, number>();
   // “f(1) Philocles, a tragic poet, …” under the paragraph with “(1)”
   const F = /^f?\((\d{1,3})\)\s+(?=\S)/;
-  const under = blocks.filter((b) => isRuns(b) && F.test(said(b)));
-  if (under.length > 5 && under.filter((b) => said(b)[0] === 'f').length > 0.8 * under.length) blocks.forEach((b, i) => {
+  const underBlocks = blocks.filter((b) => isRuns(b) && F.test(said(b)));
+  if (underBlocks.length > 5 && underBlocks.filter((b) => said(b)[0] === 'f').length > 0.8 * underBlocks.length) blocks.forEach((b, i) => {
     const m = isRuns(b) && !inBody.has(i) && said(b).match(F);
     if (!m) return;
     for (let k = i - 1; k >= 0 && k > i - 16; k--) {
@@ -162,7 +240,7 @@ export function gatherNotes(story) {
       if (at < 0 || starred.has(k + '|' + m[1])) continue;
       starred.set(k + '|' + m[1], 1);
       inBody.add(i);
-      direct.push({ x: { i, to: i, blocks: [{ ...b, runs: trimmed(part(b.runs, m[0].length)) }] }, c: { i: k, at, len: m[1].length + 2 } });
+      direct.push({ x: { i, to: i, blocks: [{ ...b, runs: trimmed(part(b.runs!, m[0].length)) }] }, c: { i: k, at, len: m[1].length + 2 } });
       break;
     }
   });
@@ -177,25 +255,25 @@ export function gatherNotes(story) {
       if (!c) continue;
       starred.set(k + '|' + m[1], 1);
       inBody.add(i);
-      direct.push({ x: { i, to: i, blocks: [{ ...b, runs: trimmed(part(b.runs, m[0].length)) }] }, c: { i: k, at: c.index, len: c[0].length } });
+      direct.push({ x: { i, to: i, blocks: [{ ...b, runs: trimmed(part(b.runs!, m[0].length)) }] }, c: { i: k, at: c.index, len: c[0].length } });
       break;
     }
   });
-  const ids = new Set(bodies.map((x) => x.id).filter(Boolean));
+  const ids = new Set(bodies.map((x) => x.id).filter((id): id is string => Boolean(id)));
   if (ids.size) {
     blocks.forEach((b, i) => {
       if (inBody.has(i) || !b.runs) return;
-      for (const m of said(b).matchAll(CALL)) if (ids.has(m[1])) calls.set(m[1], [...(calls.get(m[1]) || []), { i, at: m.index, len: m[0].length }]);
+      for (const m of said(b).matchAll(CALL)) if (ids.has(m[1])) calls.set(m[1], [...(calls.get(m[1]) || []), { i, at: m.index!, len: m[0].length }]);
     });
   }
   // each with its call
-  const by = new Map(); // block → [{ at, len, key }]
-  const gone = new Set();
-  const add = (x, c) => {
+  const by = new Map<number, MarkedCall[]>(); // block → [{ at, len, key }]
+  const gone = new Set<number>();
+  const add = (x: NoteBody, c: NoteCall): void => {
     const key = 'g' + (story.notes.size + 1);
     story.notes.set(key, x.blocks.map((b) => ({ k: 'p', cls: b.cls === 'verse' ? 'verse' : undefined, in: b.in, runs: b.runs })));
     if (!by.has(c.i)) by.set(c.i, []);
-    by.get(c.i).push({ ...c, key });
+    by.get(c.i)!.push({ ...c, key });
     for (let k = x.i; k <= x.to; k++) gone.add(k);
     if (x.rest && x.rest.length) (gone.delete(x.to), (blocks[x.to] = { ...blocks[x.to], runs: x.rest }));
   };
@@ -228,14 +306,14 @@ export function gatherNotes(story) {
   }
   for (const [i, list] of by) {
     const b = blocks[i];
-    let runs = [];
+    let runs: GatherRun[] = [];
     let at = 0;
     for (const c of list.sort((p, q) => p.at - q.at)) {
-      runs.push(...part(b.runs, at, c.at), { n: c.key });
+      runs.push(...part(b.runs!, at, c.at), { n: c.key });
       at = c.at + c.len;
     }
-    runs.push(...part(b.runs, at));
-    if (letters(b.runs) <= at) runs = runs.filter((r) => r.t !== '');
+    runs.push(...part(b.runs!, at));
+    if (letters(b.runs!) <= at) runs = runs.filter((r) => r.t !== '');
     blocks[i] = { ...b, runs };
   }
   // in the middle of a paragraph
@@ -254,12 +332,12 @@ export function gatherNotes(story) {
   });
   // (what nobody calls stays where it is, as a small paragraph)
   for (const x of bodies) if (!gone.has(x.i)) for (let k = x.i; k <= x.to; k++) if (!blocks[k].cls) blocks[k] = { ...blocks[k], cls: 'small', flat: 1 };
-  story.blocks = blocks.filter((b, i) => !gone.has(i));
+  story.blocks = blocks.filter((_b, i) => !gone.has(i));
   dropEmptyHeads(story);
 }
 
 /** “NOTES” with nothing left under it. */
-export function dropEmptyHeads(story) {
+export function dropEmptyHeads(story: GatherStory): void {
   const { blocks } = story;
   if (!story.notes.size) return;
   story.blocks = blocks.filter((b, i) => {
@@ -273,13 +351,13 @@ export function dropEmptyHeads(story) {
 }
 
 /** [217], [218] … running on through a text: the pages of the edition it was taken from. */
-export function oldPages(story) {
+export function oldPages(story: GatherStory): void {
   // (“« 63 »”, as a heading between two paragraphs)
   const ALONE = /^\s*[«[({|–—-]\s*(?:p(?:age|\.)?\s*)?(\d{1,4})\s*[»\])}|–—-]\s*$/i;
   const lone = story.blocks.filter((b) => b.runs && (b.k === 'h' || b.k === 'p') && ALONE.test(said(b)));
-  const no = (b) => +said(b).match(ALONE)[1];
+  const no = (b: GatherBlock): number => +said(b).match(ALONE)![1];
   if (lone.length > 7 && lone.filter((b, i) => i && no(b) > no(lone[i - 1]) && no(b) - no(lone[i - 1]) < 4).length > 0.8 * (lone.length - 1)) {
-    let wait = null;
+    let wait: string | null = null;
     const gone = new Set(lone);
     story.blocks = story.blocks.filter((b) => {
       if (gone.has(b)) return (wait = String(no(b))), false;
@@ -287,7 +365,7 @@ export function oldPages(story) {
       return true;
     });
   }
-  const seen = [];
+  const seen: number[] = [];
   const re = /\[(\d{1,4})\]/g;
   for (const b of story.blocks) if (b.k === 'p' && b.runs) for (const m of said(b).matchAll(re)) seen.push(+m[1]);
   // (every fifth line of a printed page or chapter, counted anew in each: [5] … [10] … [5])
@@ -297,21 +375,21 @@ export function oldPages(story) {
   for (let i = 1; i < seen.length; i++) if (seen[i] - seen[i - 1] >= 0 && seen[i] - seen[i - 1] <= 3) up++;
   if (!fives && up < 0.8 * (seen.length - 1)) return;
   // (it has its sections already: two kinds of numbers side by side say nothing)
-  if (fives && story.blocks.filter((b) => b.runs && b.runs.some((r) => r.sec === 1 && r.t.trim())).length > 3) {
+  if (fives && story.blocks.filter((b) => b.runs && b.runs.some((r) => r.sec === 1 && r.t!.trim())).length > 3) {
     for (const b of story.blocks) if (b.runs) for (const r of b.runs) if (r.t && !r.sec) r.t = r.t.replace(/ ?\[\d*[05]\](?= )|\[\d*[05]\] ?/g, '');
     return;
   }
   let last = -1;
   for (const b of story.blocks) {
     if (b.k !== 'p' || !b.runs || !/\[\d{1,4}\]/.test(said(b))) continue;
-    b.runs = b.runs.flatMap((r) => {
+    b.runs = b.runs.flatMap((r): GatherRun[] => {
       if (!r.t || !/\[\d{1,4}\]/.test(r.t)) return [r];
-      const out = [];
+      const out: GatherRun[] = [];
       let at = 0;
       for (const m of r.t.matchAll(/ ?\[(\d{1,4})\] ?/g)) {
         const before = r.t.slice(at, m.index);
         if (before) out.push({ ...r, t: before });
-        at = m.index + m[0].length;
+        at = m.index! + m[0].length;
         const spaced = /^ | $/.test(m[0]) || !before;
         if (+m[1] !== last) out.push({ t: '\u2009', s: 0, sec: 1 }, { t: m[1], s: SUP | LNUM, sec: 1 });
         last = +m[1];
@@ -327,9 +405,9 @@ export function oldPages(story) {
  * _Selbst_bewußtsein: a typist's italics that were never made any. One begins where a word does and ends after a letter; what
  * stands by itself, or in a name like my_file_name, stays. on: already begun (in the line before).
  */
-function under(runs, on = false) {
+function under(runs: GatherRun[], on = false): UnderResult {
   const t = runs.map((r) => (r.t !== undefined ? r.t : '\u2060')).join('');
-  const marks = new Map(); // place → 1 begins, 0 ends
+  const marks = new Map<number, number>(); // place → 1 begins, 0 ends
   let from = on ? 0 : -1;
   let begun = -1; // (the last beginning without an end)
   for (let i = t.indexOf('_'); i >= 0; i = t.indexOf('_', i + 1)) {
@@ -352,8 +430,8 @@ function under(runs, on = false) {
   }
   return { marks, begun, on, ends: from < 0 || begun >= 0 };
 }
-function slant(runs, { marks }, on, all) {
-  const out = [];
+function slant<T extends GatherRun>(runs: T[], { marks }: UnderResult, on: boolean, all?: Set<number>): T[] {
+  const out: T[] = [];
   let at = 0;
   let st = on ? I : 0;
   for (const r of runs) {
@@ -363,7 +441,9 @@ function slant(runs, { marks }, on, all) {
       continue;
     }
     let x = '';
-    const put = () => x && out.push({ ...r, t: x, s: (r.s || 0) ^ st });
+    const put = (): void => {
+      if (x) out.push({ ...r, t: x, s: (r.s || 0) ^ st });
+    };
     for (let k = 0; k < r.t.length; k++) {
       const m = marks.get(at + k);
       if (m === undefined && !(all && all.has(at + k))) {
@@ -380,9 +460,9 @@ function slant(runs, { marks }, on, all) {
   return out;
 }
 /** *so*, or _so_: what was to be slanted, in a text whose maker had no way to show it. */
-export function emphasised(runs) {
+export function emphasised<T extends GatherRun>(runs: T[]): T[] {
   if (!runs.some((r) => r.t && /\*\S/.test(r.t))) return underscored(runs);
-  const out = [];
+  const out: T[] = [];
   for (const r of runs) {
     if (!r.t) {
       out.push(r);
@@ -390,21 +470,21 @@ export function emphasised(runs) {
     }
     let at = 0;
     for (const m of r.t.matchAll(/(?<![\p{L}\p{N}*])\*(?=[\p{L}“„"'‘])([^*\n]{1,160}?)(?<=[\p{L}.,;:!?”“"'’])\*(?![\p{L}\p{N}*])/gu)) {
-      if (m.index > at) out.push({ ...r, t: r.t.slice(at, m.index) });
+      if (m.index! > at) out.push({ ...r, t: r.t.slice(at, m.index) });
       out.push({ ...r, t: m[1], s: (r.s || 0) ^ I });
-      at = m.index + m[0].length;
+      at = m.index! + m[0].length;
     }
     if (at < r.t.length) out.push({ ...r, t: r.t.slice(at) });
   }
   return underscored(out);
 }
-export function underscored(runs) {
+export function underscored<T extends GatherRun>(runs: T[]): T[] {
   if (!runs.some((r) => r.t && r.t.includes('_'))) return runs;
   const u = under(runs);
   return u.marks.size ? slant(runs, u, false) : runs;
 }
 /** The same over several lines of verse, or paragraphs: _begun here … ended there_. */
-export function slanted(story) {
+export function slanted(story: GatherStory): void {
   const { blocks } = story;
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
@@ -413,9 +493,9 @@ export function slanted(story) {
     if (u.begun < 0) continue;
     let e = -1;
     for (let k = i + 1; k < blocks.length && k < i + 40 && blocks[k].k !== 'h'; k++) {
-      const v = blocks[k].runs ? under(blocks[k].runs, true) : null;
+      const v = blocks[k].runs ? under(blocks[k].runs!, true) : null;
       if (!v || !v.marks.size) {
-        if (blocks[k].runs && under(blocks[k].runs).begun >= 0) break;
+        if (blocks[k].runs && under(blocks[k].runs!).begun >= 0) break;
         continue;
       }
       e = k;
@@ -423,16 +503,17 @@ export function slanted(story) {
     }
     if (e < 0) continue;
     b.runs = slant(b.runs, u, false, new Set([u.begun]));
-    for (let k = i + 1; k < e; k++) if (blocks[k].runs) blocks[k].runs = blocks[k].runs.map((r) => (r.t !== undefined ? { ...r, s: (r.s || 0) ^ I } : r));
-    blocks[e].runs = slant(blocks[e].runs, under(blocks[e].runs, true), true);
+    for (let k = i + 1; k < e; k++) if (blocks[k].runs) blocks[k].runs = blocks[k].runs!.map((r) => (r.t !== undefined ? { ...r, s: (r.s || 0) ^ I } : r));
+    blocks[e].runs = slant(blocks[e].runs!, under(blocks[e].runs!, true), true);
   }
 }
 
 /** “THE END” begins no chapter, nor does anything that has nothing after it. */
-export function noEnd(story) {
+export function noEnd(story: GatherStory): void {
   const { blocks } = story;
-  const line = (b) => {
-    for (const k of Object.keys(b)) if (k !== 'runs') delete b[k];
+  const line = (b: GatherBlock): void => {
+    const rec = b as unknown as Record<string, unknown>;
+    for (const k of Object.keys(rec)) if (k !== 'runs') delete rec[k];
     Object.assign(b, { k: 'p', align: 'center', gap: true });
   };
   for (let i = blocks.length - 1; i > 0 && blocks[i].k === 'h' && !blocks[i].toc; i--) line(blocks[i]);
@@ -440,7 +521,7 @@ export function noEnd(story) {
 }
 
 /** Typewriter quotes in a text that comes in pieces, and two hyphens for a dash. */
-export function printed(runs, lang) {
+export function printed<T extends GatherRun>(runs: T[], lang: string): T[] {
   const t = runs.map((r) => (r.t !== undefined ? r.t : '\u2060')).join('');
   if (!/["'`]|--/.test(t)) return runs;
   const signs = /["'`]/.test(t) ? quotedSigns(t, lang) : null;
@@ -456,22 +537,22 @@ export function printed(runs, lang) {
   });
 }
 
-const flat = (s) => s.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '');
+const flat = (s: string): string => s.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]+/gu, '');
 const CONTENTS = /^\W*(?:(?:table of |the )?contents?|inhalt(?:sverzeichnis|sübersicht)?|table des mati[eè]res|indice|índice|index capitum|περιεχόμενα|目錄|目录)\W*$/iu;
-const lines = (b) => {
+const lines = (b: GatherBlock): string[] => {
   const out = [''];
   for (const r of b.runs || []) r.br ? out.push('') : (out[out.length - 1] += r.t || '');
   return out.map((t) => t.trim()).filter(Boolean);
 };
 
 /** A book whose maker marked no headings, but lists them at its beginning: what comes again later, by itself, is one. */
-export function listedHeads(story) {
+export function listedHeads(story: GatherStory): void {
   const { blocks } = story;
   if (blocks.filter((b) => b.k === 'h' && !b.speaker).length > 1) return;
   const at = blocks.findIndex((b, i) => i < 60 && b.runs && CONTENTS.test(said(b)));
   if (at < 0) return;
-  const names = [];
-  const has = new Set();
+  const names: { k: string; t: string }[] = [];
+  const has = new Set<string>();
   let e = at + 1;
   for (; e < blocks.length && e < at + 400; e++) {
     const b = blocks[e];
@@ -486,7 +567,7 @@ export function listedHeads(story) {
       names.push({ k, t: l });
     }
   }
-  const rank = (t) => (/^[IVXLC]+\. /.test(t) ? 0 : /^[A-H]\. /.test(t) ? 1 : /^[a-h]\. /.test(t) ? 2 : 0);
+  const rank = (t: string): number => (/^[IVXLC]+\. /.test(t) ? 0 : /^[A-H]\. /.test(t) ? 1 : /^[a-h]\. /.test(t) ? 2 : 0);
   let n = 0;
   for (let i = e; i < blocks.length; i++) {
     const b = blocks[i];
@@ -498,7 +579,7 @@ export function listedHeads(story) {
     if (!hit) continue;
     const prev = blocks[i - 1];
     const depth = rank(t);
-    const join = !!prev && prev.k === 'h' && prev.depth < depth;
+    const join = !!prev && prev.k === 'h' && (prev.depth ?? 0) < depth;
     blocks[i] = { k: 'h', lvl: 0, tag: 1 + depth, depth, open: !join, join, runs: b.runs.map((r) => (r.br ? { t: ' ', s: 0 } : r)) };
     n++;
   }
@@ -506,15 +587,15 @@ export function listedHeads(story) {
 }
 
 /** Folio makes a list of the chapters itself: one that is in the text goes. */
-export function ownContents(story) {
+export function ownContents(story: GatherStory): void {
   const { blocks } = story;
   const heads = new Set(blocks.filter((b) => b.k === 'h').map((b) => flat(said(b))));
   for (let i = 0; i < Math.min(blocks.length, 40); i++) {
     if (blocks[i].k !== 'h' || !CONTENTS.test(said(blocks[i]))) continue;
     let e = i + 1;
     while (e < blocks.length && blocks[e].k !== 'h') e++;
-    const rows = blocks.slice(i + 1, e).flatMap((b) => (b.k === 'table' ? b.rows.map((r) => r.map(said).join('')) : b.runs ? [said(b)] : []));
-    const like = (t) => {
+    const rows = blocks.slice(i + 1, e).flatMap((b) => (b.k === 'table' ? (b.rows || []).map((r) => r.map(said).join('')) : b.runs ? [said(b)] : []));
+    const like = (t: string): boolean => {
       const k = flat(t.replace(/[\s.]*[\divxlc]+\s*$/, ''));
       return !k || heads.has(k) || heads.has(flat(t)) || [...heads].some((h) => h.length > 4 && (h.startsWith(k.slice(0, 24)) || (k.length > 8 && h.includes(k)) || k.includes(h)));
     };
@@ -530,7 +611,7 @@ export function ownContents(story) {
 }
 
 /** The title once more, “by …”, over the first chapter: that is on the title page. */
-export function noTitleTwice(story) {
+export function noTitleTwice(story: GatherStory): void {
   const { blocks } = story;
   // (“PERSONS OF THE DIALOGUE: Socrates, Phaedrus.”, all of it set as a heading: a list, no chapter)
   blocks.forEach((b, i) => {
@@ -538,11 +619,11 @@ export function noTitleTwice(story) {
     if (m) blocks[i] = { k: 'p', cls: 'small', align: 'center', gap: true, runs: [{ t: m[1] + ': ' + m[2].replace(/^[-–—,]\s*/, ''), s: 0 }] };
   });
   const [t, s, a] = [story.title, story.subtitle || '', story.author || ''].map(flat);
-  const known = (k) => !k || /^(?:by|von|par|di|de|door|af)$/.test(k) || [t, s, a, t + s, 'by' + a, t + 'by' + a, t + s + 'by' + a, 'von' + a, 'par' + a, 'di' + a].includes(k) || (k.length > 5 && t.length > 5 && (t.startsWith(k) || k.startsWith(t)) && Math.abs(k.length - t.length) < 40);
-  let i = 0;
+  const known = (k: string): boolean => !k || /^(?:by|von|par|di|de|door|af)$/.test(k) || [t, s, a, t + s, 'by' + a, t + 'by' + a, t + s + 'by' + a, 'von' + a, 'par' + a, 'di' + a].includes(k) || (k.length > 5 && t.length > 5 && (t.startsWith(k) || k.startsWith(t)) && Math.abs(k.length - t.length) < 40);
+  const i = 0;
   // (“The Tragedy of Hamlet, Prince of Denmark”, and nothing under it but who wrote it: Folio's own title page says so)
   const first = blocks[0] && blocks[0].k === 'h' ? flat(said(blocks[0])) : '';
-  if (first && t.length > 3 && first.includes(t) && first.length < t.length + 60 && blocks[1] && blocks[1].k === 'h' && (blocks[2] || {}).k === 'h' && known(flat(said(blocks[1])))) blocks.splice(0, 1);
+  if (first && t.length > 3 && first.includes(t) && first.length < t.length + 60 && blocks[1] && blocks[1].k === 'h' && (blocks[2] || ({} as GatherBlock)).k === 'h' && known(flat(said(blocks[1])))) blocks.splice(0, 1);
   // (“Translated by Benjamin Jowett”, on a line of its own: that belongs on the title page too)
   const by = blocks.slice(0, 5).findIndex((b) => b.k === 'h' && /^(?:translated|edited|translation|illustrated|übersetzt|herausgegeben|traduit|traduction|tradotto|traducido|traduzione)\b.{3,80}$/i.test(said(b).trim()));
   if (by >= 0 && blocks.slice(0, by).every((b) => b.k === 'h') && blocks.filter((b) => b.k === 'h').length > 1) {
@@ -555,13 +636,13 @@ export function noTitleTwice(story) {
 }
 
 /** A play whose speakers stand at the head of what they say: “HAMLET.⏎Words, words, words.” */
-export function talkers(story) {
+export function talkers(story: GatherStory): void {
   const { blocks } = story;
   if (story.han || blocks.some((b) => b.speaker)) return;
   const NAME = /^\p{Lu}[\p{Lu}\p{M} .,’'&()-]{1,40}[.:]?$/u;
-  const count = new Map();
-  const acts = new Map();
-  const head = (b) => {
+  const count = new Map<string, number>();
+  const acts = new Map<GatherBlock, string>();
+  const head = (b: GatherBlock): string => {
     if ((b.k !== 'p' && b.k !== 'h') || !b.runs || b.toc) return '';
     const l = lines(b);
     // (“CYRANO (à part):”)
@@ -578,15 +659,15 @@ export function talkers(story) {
   const total = often.reduce((n, [, m]) => n + m, 0);
   if (often.length < 2 || total < 20 || total < 0.05 * blocks.length) return;
   const mostly = blocks.filter((b) => b.cls === 'verse').length > 0.4 * blocks.length;
-  story.blocks = blocks.flatMap((b) => {
+  story.blocks = blocks.flatMap((b): GatherBlock[] => {
     const n = head(b);
     if (!n || !count.has(n)) return [b];
-    const who = { k: 'h', speaker: 1, lvl: 1, open: false, runs: [{ t: n + (acts.get(b) ? '\u0002' + acts.get(b) : ''), s: 0 }] };
-    const cut = b.runs.findIndex((r) => r.br);
-    const rest = cut >= 0 ? b.runs.slice(cut + 1) : [];
+    const who: GatherBlock = { k: 'h', speaker: 1, lvl: 1, open: false, runs: [{ t: n + (acts.get(b) ? '\u0002' + acts.get(b) : ''), s: 0 }] };
+    const cut = b.runs!.findIndex((r) => r.br);
+    const rest = cut >= 0 ? b.runs!.slice(cut + 1) : [];
     if (!rest.some((r) => (r.t || '').trim())) return [who];
     // (one line of a play in verse is a verse)
-    const parts = [[]];
+    const parts: GatherRun[][] = [[]];
     for (const r of rest) r.br ? parts.push([]) : parts[parts.length - 1].push(r);
     for (const p of parts) if (p[0] && p[0].t !== undefined) p[0] = { ...p[0], t: p[0].t.trimStart() };
     for (let q = parts.length; q--; ) if (parts.length > 1 && !parts[q].some((r) => r.n || r.im || (r.t || '').trim())) parts.splice(q, 1);
@@ -596,10 +677,10 @@ export function talkers(story) {
 }
 
 /** Project Gutenberg's old “small print”, in the middle of an EPUB made from an old text. */
-export function noSmallPrint(story) {
+export function noSmallPrint(story: GatherStory): void {
   const { blocks } = story;
   // (as it stands round their texts now, and in older books made from those)
-  const at = (re, from, to) => {
+  const at = (re: RegExp, from: number, to: number): number => {
     for (let i = Math.max(0, Math.floor(from)); i < Math.min(blocks.length, to); i++) if (blocks[i].runs && re.test(said(blocks[i]))) return i;
     return -1;
   };

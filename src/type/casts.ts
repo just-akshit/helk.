@@ -2,7 +2,7 @@
 // each with the number of his speeches]. A text that has only “Τρ.” or ΤΡΟΦΟΣ for him gets Τροφός from here.
 // (Names and counts from the editions of the Perseus Digital Library, CC BY-SA 4.0.)
 
-import { flat } from './plays.js';
+import { flat } from './plays.ts';
 
 const CASTS: [string, string, string][] = [
   ['Aeschylus', 'Supplices|Suppliants|Suppliant Women|Ἱκέτιδες|supplicants', 'Χορός 129|Δαναός 20|Βασιλεύς 57|Κῆρυξ 18|Χορός Δαναΐδων 2|Χορὸς Θεραπαινῶν 2|Δαναΐς 4|Θεράπαινα 4'],

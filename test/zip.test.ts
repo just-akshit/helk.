@@ -3,7 +3,7 @@ import test from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { zip, unzip } from '../src/zip.ts';
 import { unzip as epubUnzip } from '../src/type/markup.ts';
-import { readEpubMeta } from '../src/type/epub.js';
+import { readEpubMeta } from '../src/type/epub.ts';
 
 // Independent single-entry fixture, including methods the writer does not emit.
 function archive(name: string, text: string, method = 8, zip64 = false): Blob {
