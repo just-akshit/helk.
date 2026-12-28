@@ -278,3 +278,44 @@ test('syncBlobs does not fall back to getCover when coverMode is own and getOwnC
   assert.equal(res.downloadedCovers, 1);
   assert.deepEqual(saved, [{ id: 'b-own', own: true }]);
 });
+
+test('applyRemoteRecords handles mark upsert, stale rejection, deviceId tie-break, and tombstone', async () => {
+  const rows = new Map<string, { key: string; bookId: string; page: number; strokes: unknown[]; deleted?: boolean; updatedAt?: number; deviceId?: string }>();
+  const store = {
+    getNote: async () => undefined,
+    putNote: async () => {},
+    getMarksRow: async (key: string) => rows.get(key),
+    putMarks: async (
+      bookId: string,
+      page: number,
+      strokes: unknown[],
+      opts?: { fromSync?: boolean; updatedAt?: number; deviceId?: string },
+    ) => {
+      assert.equal(opts?.fromSync, true);
+      const key = `${bookId}|${page}`;
+      rows.set(key, { key, bookId, page, strokes, deleted: strokes.length === 0, updatedAt: opts?.updatedAt, deviceId: opts?.deviceId });
+    },
+  };
+
+  // 1. Initial mark upsert.
+  const r1 = await applyRemoteRecords(store, [
+    { kind: 'mark', id: 'b1|3', payload: { bookId: 'b1', page: 3, strokes: [{ tool: 'pen', pts: [0, 0, 1, 1] }] }, deleted: false, updatedAt: 100, deviceId: 'a' },
+  ]);
+  assert.deepEqual(r1.markBookIds, ['b1']);
+  assert.equal(rows.get('b1|3')?.strokes.length, 1);
+
+  // 2. Stale rejected; same-timestamp tie-break 'z' > 'a' accepted.
+  await applyRemoteRecords(store, [
+    { kind: 'mark', id: 'b1|3', payload: { bookId: 'b1', page: 3, strokes: [{ tool: 'pen', pts: [9, 9] }] }, deleted: false, updatedAt: 90, deviceId: 'z' },
+    { kind: 'mark', id: 'b1|3', payload: { bookId: 'b1', page: 3, strokes: [{ tool: 'yellow', pts: [2, 2] }] }, deleted: false, updatedAt: 100, deviceId: 'z' },
+  ]);
+  assert.deepEqual(rows.get('b1|3')?.strokes, [{ tool: 'yellow', pts: [2, 2] }]);
+
+  // 3. Tombstone clears strokes and blocks stale resurrection.
+  await applyRemoteRecords(store, [
+    { kind: 'mark', id: 'b1|3', payload: null, deleted: true, updatedAt: 200, deviceId: 'a' },
+    { kind: 'mark', id: 'b1|3', payload: { bookId: 'b1', page: 3, strokes: [{ tool: 'pen', pts: [5, 5] }] }, deleted: false, updatedAt: 150, deviceId: 'z' },
+  ]);
+  assert.equal(rows.get('b1|3')?.deleted, true);
+  assert.deepEqual(rows.get('b1|3')?.strokes, []);
+});

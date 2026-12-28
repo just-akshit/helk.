@@ -23,11 +23,28 @@ const LOCAL_BOOK_KEYS = [
   'bookmarksDeviceId',
 ] as const;
 
+export interface MarksRow {
+  key: string;
+  bookId: string;
+  page: number;
+  strokes: unknown[];
+  deleted?: boolean;
+  updatedAt?: number;
+  deviceId?: string;
+}
+
 export interface StoreBridge {
   getOutbox: () => Promise<OutboxEntry[]>;
   clearOutbox: (seqs: number[]) => Promise<void>;
   getNote: (id: string) => Promise<Note | undefined>;
   putNote: (note: Note, opts?: { fromSync?: boolean }) => Promise<void>;
+  getMarksRow?: (key: string) => Promise<MarksRow | undefined>;
+  putMarks?: (
+    bookId: string,
+    page: number,
+    strokes: unknown[],
+    opts?: { fromSync?: boolean; updatedAt?: number; deviceId?: string },
+  ) => Promise<void>;
   getBook?: (id: string) => Promise<BookMeta | undefined>;
   listBooks?: () => Promise<BookMeta[]>;
   putBook?: (book: BookMeta, opts?: { fromSync?: boolean }) => Promise<void>;
@@ -237,10 +254,14 @@ export async function syncBlobs(
  * Every write passes `{ fromSync: true }` to prevent echo loops into the outbox.
  */
 export async function applyRemoteRecords(
-  store: Pick<StoreBridge, 'getNote' | 'putNote' | 'getBook' | 'putBook' | 'deleteBook' | 'loadShelves' | 'saveShelves'>,
+  store: Pick<
+    StoreBridge,
+    'getNote' | 'putNote' | 'getMarksRow' | 'putMarks' | 'getBook' | 'putBook' | 'deleteBook' | 'loadShelves' | 'saveShelves'
+  >,
   changes: SyncRecord[],
-): Promise<{ noteBookIds: string[]; libraryChanged: boolean }> {
+): Promise<{ noteBookIds: string[]; markBookIds: string[]; libraryChanged: boolean }> {
   const noteBookIds = new Set<string>();
+  const markBookIds = new Set<string>();
   let libraryChanged = false;
   let shelves: Shelf[] | null = null;
   let shelvesDirty = false;
@@ -353,6 +374,27 @@ export async function applyRemoteRecords(
       continue;
     }
 
+    if (rec.kind === 'mark' && store.getMarksRow && store.putMarks) {
+      const local = await store.getMarksRow(rec.id);
+      if (!remoteWins(local, rec)) continue;
+      const sep = rec.id.lastIndexOf('|');
+      const fallbackBookId = sep > 0 ? rec.id.slice(0, sep) : '';
+      const fallbackPage = sep > 0 ? Number(rec.id.slice(sep + 1)) : NaN;
+      const p = !rec.deleted && rec.payload && typeof rec.payload === 'object'
+        ? (rec.payload as { bookId?: string; page?: number; strokes?: unknown[] })
+        : null;
+      const bookId = p?.bookId || fallbackBookId;
+      const page = p?.page ?? fallbackPage;
+      if (!bookId || !Number.isFinite(page)) continue;
+      await store.putMarks(bookId, page, rec.deleted ? [] : (p?.strokes ?? []), {
+        fromSync: true,
+        updatedAt: rec.updatedAt,
+        deviceId: rec.deviceId,
+      });
+      markBookIds.add(bookId);
+      continue;
+    }
+
     if (rec.kind === 'shelf' && store.loadShelves && store.saveShelves) {
       if (!shelves) shelves = [...store.loadShelves()];
       if (!tombstones) tombstones = readShelfTombstones();
@@ -385,12 +427,12 @@ export async function applyRemoteRecords(
   }
 
   if (tombsDirty && tombstones) writeShelfTombstones(tombstones);
-  if (shelvesDirty && shelves && store.saveShelves) {
+      if (shelvesDirty && shelves && store.saveShelves) {
     store.saveShelves(shelves, { fromSync: true });
     libraryChanged = true;
   }
 
-  return { noteBookIds: [...noteBookIds], libraryChanged };
+  return { noteBookIds: [...noteBookIds], markBookIds: [...markBookIds], libraryChanged };
 }
 
 function makeStatusPill(): { set: (status: SyncStatus, detail?: string) => void; remove: () => void } {
@@ -455,10 +497,13 @@ export function initSync(store: StoreBridge): SyncClient | null {
   const skippedHashes = new Set<string>();
 
   const applyRemote = async (changes: SyncRecord[]) => {
-    const { noteBookIds, libraryChanged } = await applyRemoteRecords(store, changes);
+    const { noteBookIds, markBookIds, libraryChanged } = await applyRemoteRecords(store, changes);
     if (typeof window !== 'undefined') {
       if (noteBookIds.length) {
         window.dispatchEvent(new CustomEvent('helk-notes-changed', { detail: { bookIds: noteBookIds } }));
+      }
+      if (markBookIds.length) {
+        window.dispatchEvent(new CustomEvent('helk-marks-changed', { detail: { bookIds: markBookIds } }));
       }
       if (libraryChanged) {
         window.dispatchEvent(new CustomEvent('helk-library-changed'));

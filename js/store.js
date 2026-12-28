@@ -300,12 +300,21 @@ export async function deleteBook(id, opts = {}) {
     t.objectStore('covers').delete(id);
     t.objectStore('covers').delete(`${id}|own`);
     const m = t.objectStore('marks');
-    for (const k of keys) m.delete(k);
+    const o = fromSync ? null : t.objectStore('outbox');
+    let enqueued = 0;
+    for (const k of keys) {
+      m.delete(k);
+      if (o) {
+        o.add({ kind: 'mark', id: String(k), payload: null, deleted: true, updatedAt: now });
+        enqueued++;
+      }
+    }
     // Soft-delete notes as tombstones (and enqueue book + note tombstones when local).
     const n = t.objectStore('notes');
-    const o = fromSync ? null : t.objectStore('outbox');
-    if (o) o.add({ kind: 'book', id, payload: null, deleted: true, updatedAt: now });
-    let enqueued = o ? 1 : 0;
+    if (o) {
+      o.add({ kind: 'book', id, payload: null, deleted: true, updatedAt: now });
+      enqueued++;
+    }
     for (const note of notes) {
       if (!note.deleted) {
         n.put({ ...note, body: '', deleted: true, updatedAt: now });
@@ -321,32 +330,54 @@ export async function deleteBook(id, opts = {}) {
   });
 }
 
+export function getMarksRow(key) {
+  return tx(['marks'], 'readonly', (t) => reqP(t.objectStore('marks').get(key)));
+}
+
 export async function getMarks(bookId) {
   const rows = await tx(['marks'], 'readonly', (t) =>
     reqP(t.objectStore('marks').index('bookId').getAll(IDBKeyRange.only(bookId))),
   );
   const map = new Map();
-  for (const r of rows) if (r.strokes && r.strokes.length) map.set(r.page, r.strokes);
+  for (const r of rows) if (!r.deleted && r.strokes && r.strokes.length) map.set(r.page, r.strokes);
   return map;
 }
 
-export function putMarks(bookId, page, strokes) {
+export function putMarks(bookId, page, strokes, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  const updatedAt = opts.updatedAt ?? Date.now();
+  const deviceId = opts.deviceId;
   const key = `${bookId}|${page}`;
-  return tx(['marks'], 'readwrite', (t) => {
-    const s = t.objectStore('marks');
-    if (!strokes || !strokes.length) s.delete(key);
-    else s.put({ key, bookId, page, strokes });
+  const list = Array.isArray(strokes) ? strokes : [];
+  const deleted = list.length === 0;
+  const stores = fromSync ? ['marks'] : ['marks', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
+    const row = deleted
+      ? { key, bookId, page, strokes: [], deleted: true, updatedAt, ...(fromSync && deviceId ? { deviceId } : {}) }
+      : { key, bookId, page, strokes: list, deleted: false, updatedAt, ...(fromSync && deviceId ? { deviceId } : {}) };
+    t.objectStore('marks').put(row);
+    if (!fromSync) {
+      t.objectStore('outbox').add({
+        kind: 'mark',
+        id: key,
+        payload: deleted ? null : { bookId, page, strokes: list },
+        deleted,
+        updatedAt,
+      });
+    }
     commit(t);
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
-/** How many pages of each book carry marks: Map(bookId → count). Keys only, so it stays cheap. */
+/** How many pages of each book carry marks: Map(bookId → count). Skips tombstoned rows. */
 export async function countMarks() {
-  const keys = await tx(['marks'], 'readonly', (t) => reqP(t.objectStore('marks').getAllKeys()));
+  const rows = await tx(['marks'], 'readonly', (t) => reqP(t.objectStore('marks').getAll()));
   const out = new Map();
-  for (const k of keys) {
-    const id = String(k).split('|')[0];
-    out.set(id, (out.get(id) || 0) + 1);
+  for (const r of rows) {
+    if (r.deleted || !r.strokes || !r.strokes.length) continue;
+    out.set(r.bookId, (out.get(r.bookId) || 0) + 1);
   }
   return out;
 }
