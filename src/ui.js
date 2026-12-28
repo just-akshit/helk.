@@ -11,7 +11,7 @@ import { ShelfUI } from './ui-shelf.ts';
 import { InkUI } from './ui-ink.ts';
 import { PanelUI } from './ui-panel.js';
 import { BookUI } from './ui-book.js';
-import { TypeUI } from './ui-type.js';
+import { TypeUI } from './ui-type.ts';
 import { CatalogueUI } from './ui-catalogue.ts';
 
 // what opens from a button, and that button
