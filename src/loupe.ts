@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { COMMON } from './bookmats.js';
 import { roomUniforms, ROOM_GLSL } from './room.js';
-import { roomLight } from './roomlight.js';
+import { roomLight } from './roomlight.ts';
 
 const NEAR = 2; // how much nearer it brings things
 const EDGE = 1.55; // how far out its edge looks, of what a flat window that size would show
@@ -94,6 +94,17 @@ const _p = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
 export class Loupe {
+  enabled: boolean;
+  at: THREE.Vector2;
+  target: THREE.Vector2;
+  rt: THREE.WebGLRenderTarget;
+  mat: THREE.ShaderMaterial;
+  scene: THREE.Scene;
+  cam: THREE.Camera;
+  w = 0;
+  h = 0;
+  radius = 0;
+
   constructor() {
     this.enabled = false;
     this.at = new THREE.Vector2(); // where it is (CSS px)
@@ -128,7 +139,7 @@ export class Loupe {
     this.cam = new THREE.Camera();
   }
 
-  setSize(w, h, dpr, maxTex) {
+  setSize(w: number, h: number, dpr: number, maxTex: number): void {
     this.w = w;
     this.h = h;
     this.radius = Math.round(Math.min(w, h) * 0.245);
@@ -138,17 +149,17 @@ export class Loupe {
   }
 
   /** Put it over a point (CSS px); now: at once. */
-  point(x, y, now = false) {
+  point(x: number, y: number, now = false): void {
     this.target.set(x, y);
     if (now) this.at.copy(this.target);
   }
 
   /** Is a touch on it? */
-  holds(x, y) {
+  holds(x: number, y: number): boolean {
     return Math.hypot(x - this.at.x, y - this.at.y) < this.radius * (1 + RIM);
   }
 
-  update(dt) {
+  update(dt: number): boolean {
     const d = this.at.distanceTo(this.target);
     if (d < 0.05) return false;
     this.at.lerp(this.target, 1 - Math.exp(-dt * 24));
@@ -156,26 +167,28 @@ export class Loupe {
   }
 
   /** What light there is where it hangs: a little in front of the page, which lies about z away from the room's middle. */
-  light(camera, z) {
+  light(camera: THREE.PerspectiveCamera, z: number): void {
     const u = this.mat.uniforms;
     const here = _p.set((this.at.x / this.w) * 2 - 1, 1 - (this.at.y / this.h) * 2, 0.5).unproject(camera).sub(camera.position);
     here.multiplyScalar((z - camera.position.z) / here.z).add(camera.position);
     const { dome, key, keyDir, flameP, flameC } = roomLight;
-    const page = u.sheet.value.copy(key.value).multiplyScalar(Math.max(0, keyDir.value.z)).add(dome.value);
+    const page = (u.sheet.value as THREE.Vector3).copy(key.value).multiplyScalar(Math.max(0, keyDir.value.z)).add(dome.value);
+    const toFlame = u.toFlame.value as THREE.Vector4[];
+    const flame = u.flame.value as THREE.Vector3[];
     for (let i = 0; i < 2; i++) {
       const P = flameP.value[i];
       const d = _d.set(P.x, P.y, P.z).sub(here);
       const l = Math.max(1, d.length());
       d.divideScalar(l);
-      u.toFlame.value[i].set(d.x, d.y, d.z, Math.min(0.5, P.w / l));
-      u.flame.value[i].copy(flameC.value[i]).divideScalar(l * l);
-      page.addScaledVector(u.flame.value[i], Math.max(0, d.z));
+      toFlame[i].set(d.x, d.y, d.z, Math.min(0.5, P.w / l));
+      flame[i].copy(flameC.value[i]).divideScalar(l * l);
+      page.addScaledVector(flame[i], Math.max(0, d.z));
     }
     page.multiplyScalar(0.8);
   }
 
   /** Over the finished screen. bg: the page's background, as the screen has it; z: where the book lies. */
-  render(renderer, scene, camera, bg, z) {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, bg: THREE.Vector3, z: number): void {
     const { w, h, radius, at } = this;
     const u = this.mat.uniforms;
     const half = (EDGE * radius) / NEAR;
@@ -188,15 +201,17 @@ export class Loupe {
     renderer.setRenderTarget(null);
     renderer.setClearAlpha(clear);
     camera.clearViewOffset();
-    u.at.value.set((at.x / w) * 2 - 1, 1 - (at.y / h) * 2);
-    u.size.value.set((2 * SPREAD * radius) / w, (2 * SPREAD * radius) / h);
-    u.under.value.copy(bg);
+    (u.at.value as THREE.Vector2).set((at.x / w) * 2 - 1, 1 - (at.y / h) * 2);
+    (u.size.value as THREE.Vector2).set((2 * SPREAD * radius) / w, (2 * SPREAD * radius) / h);
+    (u.under.value as THREE.Vector3).copy(bg);
     this.light(camera, z);
     // its shadow falls away from where the light comes in
-    const k = _p.copy(roomUniforms.roomKeyDir.value).multiplyScalar(roomLight.key.value.y);
-    for (let i = 0; i < 2; i++) k.addScaledVector(_d.copy(u.toFlame.value[i]), u.flame.value[i].y);
+    const toFlame = u.toFlame.value as THREE.Vector4[];
+    const flame = u.flame.value as THREE.Vector3[];
+    const k = _p.copy(roomUniforms.roomKeyDir.value as THREE.Vector3).multiplyScalar(roomLight.key.value.y);
+    for (let i = 0; i < 2; i++) k.addScaledVector(_d.set(toFlame[i].x, toFlame[i].y, toFlame[i].z), flame[i].y);
     k.z = Math.max(0.5 * k.length(), k.z, 1e-3);
-    u.shade.value.set(-k.x / k.z, -k.y / k.z).multiplyScalar(0.16).clampLength(0.05, 0.22);
+    (u.shade.value as THREE.Vector2).set(-k.x / k.z, -k.y / k.z).multiplyScalar(0.16).clampLength(0.05, 0.22);
     const auto = renderer.autoClear;
     renderer.autoClear = false;
     renderer.render(this.scene, this.cam);

@@ -3,7 +3,7 @@
 // its distance; here the graphics chip moves them and puts them together, a small picture a few times a second.
 
 import * as THREE from 'three';
-import { roomLight } from './roomlight.js';
+import { roomLight } from './roomlight.ts';
 
 const VERT = 'varying vec2 u;\nvoid main() { u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const NOISE = 'float n(float x) { float i = floor(x); float f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(fract(sin(i * 12.99) * 437.58), fract(sin((i + 1.0) * 12.99) * 437.58), f) - 0.5; }';

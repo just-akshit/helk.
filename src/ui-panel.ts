@@ -8,7 +8,7 @@ import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.js';
-import { flagsOf } from './markers.js';
+import { flagsOf } from './markers.ts';
 import { Numbers, fold } from './text.js';
 import { $, books, choose, esc, field, fill, slider, typing } from './ui-common.ts';
 import { SKIN_TILES, coverPic, spinePic, spineSize, tile } from './ui-pictures.ts';

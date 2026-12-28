@@ -13,7 +13,7 @@ import { edgesPicture } from './bookmats.js';
 import { loadBindings, setDefaultBinding } from './binding.js';
 import { restyleBookMaterials } from './book3d.js';
 import { UI } from './ui.ts';
-import { Loupe } from './loupe.js';
+import { Loupe } from './loupe.ts';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
@@ -23,7 +23,7 @@ import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
 import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
 import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.js';
-import { PaperMaps } from './papermaps.js';
+import { PaperMaps } from './papermaps.ts';
 import { resetBook } from './textbook.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
 import { clamp, lerp } from './anim.ts';

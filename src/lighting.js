@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from './anim.ts';
 import { makeLight } from './lights.js';
-import { DAY, roomLight } from './roomlight.js';
+import { DAY, roomLight } from './roomlight.ts';
 import { roomUniforms } from './room.js';
 import { Beams } from './beams.js';
 import { lightUniforms } from './bookmats.js';

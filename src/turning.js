@@ -6,7 +6,7 @@ import { clamp, easeInOutSine, lerp, smoothDamp, smoothstep } from './anim.ts';
 import { bendLeaf, uncurled } from './bend.js';
 import { BlockShape, NARC, NLAY, layer, layerOf } from './block.js';
 import { NN } from './airleaf.js';
-import { Jump, jumpTime } from './jump.js';
+import { Jump, jumpTime } from './jump.ts';
 import { Leaf } from './leaf.js';
 
 const TURN = 0.82; // s: a page turned by a tap

@@ -8,14 +8,14 @@
 import * as THREE from 'three';
 import { ageBookMaterials, BookModel, bookDims, makeBookMaterials, restyleBookMaterials, SHELF_SCALE } from './book3d.js';
 import { makeSkin, setBindingArt } from './binding.js';
-import { GATES } from './roomlight.js';
+import { GATES } from './roomlight.ts';
 import { PAGE_EDGE } from './bookmats.js';
 import { seedOf } from './years.js';
 import { coverPicture, printedTexture } from './textures.js';
 import { coverArt, spineArt } from './stamping.js';
 import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.js';
 import { fromOf, leavesOf } from './leaves.ts';
-import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.js';
+import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.ts';
 
 import { clamp, smoothDamp, smoothstep } from './anim.ts';
 import * as store from './store.js';

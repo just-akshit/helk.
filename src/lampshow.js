@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { COMMON } from './bookmats.js';
-import { DAY, roomLight } from './roomlight.js';
+import { DAY, roomLight } from './roomlight.ts';
 import { CANDLE, kelvinColor } from './lights.js';
 import { LIGHTS } from './lighting.js';
 import { smoothstep } from './anim.ts';

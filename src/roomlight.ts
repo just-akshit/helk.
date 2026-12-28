@@ -7,11 +7,14 @@
 import * as THREE from 'three';
 import { READ_PITCH } from './reader-common.ts';
 
-const vec = (x, y, z) => ({ value: new THREE.Vector3(x, y, z) });
+const vec = (x: number, y: number, z: number): THREE.IUniform<THREE.Vector3> => ({ value: new THREE.Vector3(x, y, z) });
 
 /** Folio's daylight on a white sheet lying where you read adds up to 1: half from the room, half from the window. */
 // (the window's light a little warm, what's left in the shade a little cool)
-export const DAY = { dome: [0.485, 0.506, 0.533], key: [0.741, 0.7035, 0.643] };
+export const DAY: { dome: [number, number, number]; key: [number, number, number] } = {
+  dome: [0.485, 0.506, 0.533],
+  key: [0.741, 0.7035, 0.643],
+};
 const KEY = new THREE.Vector3(-0.6, 0.42, 0.72).normalize().applyAxisAngle(new THREE.Vector3(1, 0, 0), READ_PITCH);
 
 /** GLSL: how the eye takes a lamp's light: close to it things go creamy, further off they keep the flame's own colour. */
@@ -22,7 +25,25 @@ vec3 folioLamp(vec3 x) { return 1.5 * x / (x + 1.4); }
 #endif
 `;
 
-export const roomLight = {
+export interface RoomLightUniforms {
+  dome: THREE.IUniform<THREE.Vector3>;
+  keyDir: THREE.IUniform<THREE.Vector3>;
+  key: THREE.IUniform<THREE.Vector3>;
+  flameP: THREE.IUniform<THREE.Vector4[]>;
+  flameC: THREE.IUniform<THREE.Vector3[]>;
+  shadeDir: THREE.IUniform<THREE.Vector3>;
+  shadeCone: THREE.IUniform<THREE.Vector2>;
+  beamT: THREE.IUniform<THREE.Texture | null>;
+  beamM: THREE.IUniform<THREE.Matrix4>;
+  beamOn: THREE.IUniform<number>;
+  rims: THREE.IUniform<THREE.Vector4[]>;
+  reach: THREE.IUniform<THREE.Vector4[]>;
+  soles: THREE.IUniform<THREE.Vector4[]>;
+  there: THREE.IUniform<THREE.Vector2>;
+  feet: THREE.IUniform<THREE.Vector4[]>;
+}
+
+export const roomLight: RoomLightUniforms = {
   dome: vec(...DAY.dome),
   keyDir: { value: KEY },
   key: vec(...DAY.key), // on a surface square to the window
@@ -42,10 +63,16 @@ export const roomLight = {
   feet: { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] }, // on the shelf's ground: where, and how large a centimetre is (0: not there)
 };
 
+export interface GateUniforms {
+  gateC: THREE.IUniform<THREE.Vector4[]>;
+  gateT: THREE.IUniform<THREE.Vector2[]>;
+  foot: THREE.IUniform<number>;
+}
+
 /** How many neighbours may stand in a book's light. */
 export const GATES = 4;
 /** What stands beside a thing on the shelf: its neighbours' corners (x, z) and tops. One set per book. */
-export const makeGates = () => ({
+export const makeGates = (): GateUniforms => ({
   gateC: { value: Array.from({ length: GATES * 2 }, () => new THREE.Vector4()) },
   gateT: { value: Array.from({ length: GATES }, () => new THREE.Vector2()) }, // −1 it stands to the left, 1 to the right, 0 none; its top
   foot: { value: -1e4 }, // the height of what it stands on
