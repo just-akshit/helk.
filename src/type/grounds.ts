@@ -1,7 +1,23 @@
 // What a page has on it before a word is written: the scribe's ruled lines. Each is (pdf, book, n): n, the
 // page's place in the book, 0 a right-hand one. (What it is written on, papyrus, parchment or paper, is the app's: paper.js.)
 
-function ruled(pdf, book, n, ink) {
+export interface GroundBook {
+  leftOf(n: number): number;
+  S: number;
+  L: number;
+  W: number;
+  H: number;
+  F: number;
+  N: number;
+  top: number;
+}
+
+export interface GroundPdf {
+  ink(color: number[]): void;
+  line(points: number[][], width: number): void;
+}
+
+function ruled(pdf: GroundPdf, book: GroundBook, n: number, ink: number[]): void {
   const x = book.leftOf(n);
   const { S, L, W, H, F } = book;
   pdf.ink(ink);
@@ -11,13 +27,13 @@ function ruled(pdf, book, n, ink) {
 }
 
 export const grounds = {
-  parchment(pdf, book, n) {
+  parchment(pdf: GroundPdf, book: GroundBook, n: number): void {
     ruled(pdf, book, n, [0.72, 0.62, 0.47]);
   },
 };
 
 /** Rules round the title, as printers liked them in the seventeenth century. */
-export function frame(pdf, book, n) {
+export function frame(pdf: GroundPdf, book: GroundBook, n: number): void {
   const x = book.leftOf(n);
   const { S } = book;
   const a = [x - 0.9 * S, book.top - 2.2 * S, x + book.F + 0.9 * S, book.top + book.N * book.L + 1.4 * S];

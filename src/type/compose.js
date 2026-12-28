@@ -7,7 +7,7 @@
 // go on over the page if they are long.
 
 import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.js';
-import { grounds, frame } from './grounds.js';
+import { grounds, frame } from './grounds.ts';
 import { nice } from './txt.js';
 import { greekHead, greekNames } from './greeknames.js';
 import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.js';
