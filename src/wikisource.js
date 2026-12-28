@@ -1,6 +1,6 @@
 // Wikisource, in whichever language: searched, and a work with all its chapters made into an EPUB (its own maker of EPUBs may only
 // be used from its own pages; what every wiki tells through its API anybody may read).
-import { zip } from './zip.js';
+import { zip } from './zip.ts';
 
 const api = async (lang, q, signal) => {
   const u = new URL(`https://${lang}.wikisource.org/w/api.php`);

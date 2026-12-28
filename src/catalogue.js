@@ -8,7 +8,7 @@
 // A page may only read from sites that allow it (CORS). gutenberg.org doesn't: its books come from the Internet Archive's
 // copies, or from GitHub's (GITenberg); the Archive's own files by its address for that, archive.org/cors.
 
-import { zip } from './zip.js';
+import { zip } from './zip.ts';
 import { wikiBook, wikiSearch } from './wikisource.js';
 
 export const LIBRARIES = [

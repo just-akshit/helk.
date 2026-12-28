@@ -7,7 +7,7 @@ import { turnAround } from './turned.js';
 import { openPdf } from './pdfdoc.js';
 import * as store from './store.js';
 import { carry, setAlike } from './textbook.js';
-import { unzip, zip } from './zip.js';
+import { unzip, zip } from './zip.ts';
 
 const VERSION = 1;
 const NOT_KEPT = /^folio\.(hint\.|test)/;
