@@ -228,7 +228,7 @@ export class Reader {
       .then(async ([blob]) => {
         if (!blob && (this.meta.fileEncSha256 || this.meta.fileSha256)) {
           this.app.ui.toast('Downloading book…', 60000);
-          const { ensureLocalBookFile } = await import('../src/sync-runtime.ts');
+          const { ensureLocalBookFile } = await import('./sync-runtime.ts');
           blob = await ensureLocalBookFile(this.meta.id, this.meta.fileSha256, store, this.meta.fileEncSha256);
           this.app.ui.toast('Downloaded.', 1200);
         }

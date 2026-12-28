@@ -4,7 +4,7 @@ import { DIM, LIGHTS } from './lighting.js';
 import { PLANK_STYLES } from './shelfdeco.js';
 import { WALLS } from './palette.js';
 import { themePalette } from './textures.js';
-import { $, choose, fill, slider } from '../src/ui-common.ts';
+import { $, choose, fill, slider } from './ui-common.ts';
 import { BOARD_TILES, LIGHT_TILES, tile } from './ui-pictures.js';
 
 const CANDLE_KEY = 'folio.candle.min';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SyncClient, getDeviceId, sha256Hex } from './sync.ts';
+import { SyncClient, getDeviceId, sha256Hex } from '../src/sync.ts';
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);

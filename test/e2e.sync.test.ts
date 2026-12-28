@@ -5,10 +5,10 @@ import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
-import { SyncClient, sha256Hex } from './sync.ts';
-import { decryptBlob } from './crypto.ts';
-import { downloadVerifiedBlob, syncBlobs } from './sync-runtime.ts';
-import type { BookMeta, SyncRecord } from './types.ts';
+import { SyncClient, sha256Hex } from '../src/sync.ts';
+import { decryptBlob } from '../src/crypto.ts';
+import { downloadVerifiedBlob, syncBlobs } from '../src/sync-runtime.ts';
+import type { BookMeta, SyncRecord } from '../src/types.ts';
 
 const TOKEN = 'e2e-secret';
 

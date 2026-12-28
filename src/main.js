@@ -1,7 +1,7 @@
 // Folio — app bootstrap: renderer, scene, lights, camera framing, input routing, library state.
 
 import * as THREE from 'three';
-import { sha256Hex } from '../src/sync.ts';
+import { sha256Hex } from './sync.ts';
 import { Shelf, SHELF_Z } from './shelf.js';
 import { Reader } from './reader.js';
 import { Lighting } from './lighting.js';
@@ -1798,7 +1798,7 @@ app.init().catch((err) => {
 });
 
 // Opt-in offline-first sync (no-op unless localStorage['helk-sync-url'] is configured).
-import('../src/sync-runtime.ts')
+import('./sync-runtime.ts')
   .then((m) =>
     m.initSync({
       ...store,

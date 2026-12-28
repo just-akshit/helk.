@@ -10,10 +10,10 @@ import {
   SYNC_URL_KEY,
   SYNC_CURSOR_KEY,
   SHELF_TOMBSTONES_KEY,
-} from './sync-runtime.ts';
-import { sha256Hex } from './sync.ts';
-import { deriveKey, generateSalt } from './crypto.ts';
-import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
+} from '../src/sync-runtime.ts';
+import { sha256Hex } from '../src/sync.ts';
+import { deriveKey, generateSalt } from '../src/crypto.ts';
+import type { BookMeta, Note, Shelf, SyncRecord } from '../src/types.ts';
 
 function withMemoryLocalStorage(fn: (mem: Map<string, string>) => void | Promise<void>) {
   const mem = new Map<string, string>();

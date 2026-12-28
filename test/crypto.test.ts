@@ -9,7 +9,7 @@ import {
   encryptPayload,
   generateSalt,
   isEncryptedEnvelope,
-} from './crypto.ts';
+} from '../src/crypto.ts';
 
 test('deriveKey caches per (passphrase, salt) and returns non-extractable AES-GCM key', async () => {
   const salt = generateSalt();

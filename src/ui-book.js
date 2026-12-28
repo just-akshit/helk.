@@ -6,9 +6,9 @@ import { drawStroke, inkSettings } from './ink.js';
 import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.js';
 import { notesOn } from './textmarks.js';
-import { $, esc, field, typing } from '../src/ui-common.ts';
+import { $, esc, field, typing } from './ui-common.ts';
 import { wordsUnder } from './words.js';
-import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from '../src/notes.ts';
+import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from './notes.ts';
 
 const AT_ONCE = 120; // rows of finds laid out at a time
 
