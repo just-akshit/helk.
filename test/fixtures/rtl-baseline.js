@@ -1,3 +1,4 @@
+// Unmodified RTL implementation from Helk baseline 1d3ef07, retained for migration parity.
 // Hebrew and Arabic among other words: read from right to left, Arabic letters joined. What a reader finds under the print is
 // the text as it was written.
 

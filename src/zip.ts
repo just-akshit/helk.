@@ -11,7 +11,7 @@ const TABLE = (() => {
 })();
 const PIECE = 4 << 20;
 
-async function crc32(blob) {
+async function crc32(blob: Blob): Promise<number> {
   let c = 0xffffffff;
   for (let at = 0; at < blob.size; at += PIECE) {
     const b = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer());
@@ -24,7 +24,7 @@ const BIG = 0xffffffff;
 const enc = new TextEncoder();
 
 /** A record of the format: [bytes, value] … */
-function rec(fields) {
+function rec(fields: [bytes: 2 | 4 | 8, value: number][]): Uint8Array<ArrayBuffer> {
   const b = new Uint8Array(fields.reduce((n, [k]) => n + k, 0));
   const v = new DataView(b.buffer);
   let at = 0;
@@ -38,13 +38,19 @@ function rec(fields) {
 }
 
 /** [{ name, blob, date }] → a Blob. `step(i)` before each. */
-export async function zip(files, step = () => {}) {
-  const parts = [];
-  const list = [];
+export interface ZipFile {
+  name: string;
+  blob: Blob;
+  date?: Date;
+}
+
+export async function zip(files: ZipFile[], step: (index: number) => unknown = () => {}): Promise<Blob> {
+  const parts: (Blob | Uint8Array<ArrayBuffer>)[] = [];
+  const list: Uint8Array<ArrayBuffer>[] = [];
   let at = 0;
-  const put = (b) => {
+  const put = (b: Blob | Uint8Array<ArrayBuffer>) => {
     parts.push(b);
-    at += b.size ?? b.length;
+    at += 'size' in b ? b.size : b.length;
   };
   for (let i = 0; i < files.length; i++) {
     const { name, blob, date = new Date() } = files[i];
@@ -76,8 +82,8 @@ export async function zip(files, step = () => {}) {
 }
 
 /** What is in an archive: Map(name → Blob), slices of it. (Repacked by another program, its files may be squeezed: undone.) */
-export async function unzip(file) {
-  const view = async (a, b) => new DataView(await file.slice(Math.max(0, a), b).arrayBuffer());
+export async function unzip(file: Blob): Promise<Map<string, Blob>> {
+  const view = async (a: number, b: number): Promise<DataView<ArrayBuffer>> => new DataView(await file.slice(Math.max(0, a), b).arrayBuffer());
   const tail = await view(file.size - 66000, file.size);
   let e = tail.byteLength - 22;
   while (e >= 0 && tail.getUint32(e, true) !== 0x06054b50) e--;
@@ -91,7 +97,7 @@ export async function unzip(file) {
     dir = Number(v.getBigUint64(48, true));
   }
   const d = await view(dir, dir + size);
-  const out = new Map();
+  const out = new Map<string, Blob>();
   const dec = new TextDecoder();
   for (let p = 0; p + 46 <= d.byteLength && d.getUint32(p, true) === 0x02014b50; ) {
     const how = d.getUint16(p + 10, true);

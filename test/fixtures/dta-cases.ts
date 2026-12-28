@@ -1,0 +1,23 @@
+const doc = (body: string, head = '', attrs = '') => `<TEI ${attrs}><teiHeader>${head}</teiHeader><text><body>${body}</body></text></TEI>`;
+export const dtaCases: [string, string][] = [
+  ['empty', ''], ['empty TEI', doc('')],
+  ['metadata', doc('<p>Ein wirklicher Anfang mit vielen Worten.</p>', '<fileDesc><titleStmt><title type="main">Synthetic Work</title><title type="volume">Volume II</title><author><persName><forename>Anna</forename><nameLink>von</nameLink><surname>Example</surname></persName></author></titleStmt><sourceDesc><bibl>Printed 1820</bibl><date>1821</date><editor>Other, Editor</editor></sourceDesc><publicationStmt><licence target="https://example.invalid/license">Synthetic licence</licence></publicationStmt></fileDesc><profileDesc><language ident="deu"/></profileDesc>')],
+  ['collected volume', doc('<p>Fortlaufender Text.</p>', '<titleStmt><title>Goethes Werke. 6. Band. Synthetic Volume</title></titleStmt>')],
+  ['styles', doc('<p><hi rendition="#g #i #b #k #sup #sub #fr #unknown">Wort</hi> <hi rendition="#aq">ab</hi><hi rendition="#aq">!</hi><foreign xml:lang="en">English</foreign><foreign xml:lang="grc">λόγος</foreign></p>')],
+  ['historical hyphens', doc('<p>unter-<lb/>schieden Vor-<lb/>und Goethe-<lb/>Jahrbuch ge<lb break="no"/>bunden ge<pc force="yes">-</pc><lb/>trennt un¬<lb/>klar lang⸗<lb/>sam</p>')],
+  ['pages and joins', doc('<pb n="[iv]"/><p>Ein unvollendeter</p><pb n="12"/><p>kleiner Satz.</p><pb n="13a"/><p>Wort ge<pb n="14"/>teilt.</p><pb n="invalid"/>')],
+  ['choices', doc('<p><choice><sic>falsch</sic><corr>richtig</corr></choice><choice><orig>alt</orig><reg>neu</reg></choice><choice><abbr>Abk.</abbr><expan>Langform</expan></choice><choice/><supplied>Zusatz</supplied><gap/><space dim="vertical"/>Ende</p>')],
+  ['notes cycle', doc('<p>Text<ref target="#a">1</ref><ref target="#a">again</ref><note xml:id="a" next="#b">*) Erste</note><note xml:id="b" prev="#a" next="#a">Zweite</note><note place="margin">123</note><note place="left">Wörtliche Randnotiz</note></p>')],
+  ['orphan notes', doc('<note>† Before paragraph</note><p>Text.</p><note>After paragraph.</note><p><note>   </note>Ende</p>')],
+  ['heading notes', doc('<div><head>Abschnitt<note>Heading annotation</note></head><p>Content.</p></div>')],
+  ['nested blocks', doc('<div n="2"><head>Chapter</head><p>Before<list><item>Item one</item><item>Item two</item></list>After</p><signed>Signature</signed><stage>Quietly</stage></div>')],
+  ['tables', doc('<table><row><cell>Alpha</cell><cell>Beta</cell></row><row><cell>Gamma</cell></row></table><table><row><cell>Single cell</cell></row></table>')],
+  ['verse continuation', doc('<lg><lg><l rendition="#et2">Erste Zeile</l><lb n="5"/><l>Zweite Zeile.</l></lg><lg><l>Dritte Zeile</l><l>Vierte Zeile.</l></lg></lg><pb n="ii"/><lg><head>Another Poem</head><l>Neuer Anfang</l><note>Verse annotation</note><p>Prose inside poem</p><l rendition="#smaller">Letzte Zeile.</l></lg>')],
+  ['quiet and rules', doc('<fw>Hidden</fw><figure>Hidden</figure><p>Visible</p><milestone rendition="#hr"/><head>Heading</head><p><seg type="marke">Hidden</seg>Visible<anchor/><space/>again</p><milestone rendition="#hr"/>')],
+  ['unicode quotations', doc('<p>"cafe\u0301" &amp; λόγος עברית العربية 漢字 😀. <![CDATA[Literal <text>]]></p>', '', 'xml:lang="fra"')],
+  ['contents', '<TEI><text><front><div type="contents"><head>Inhalt</head><p>One ... 1</p><p>Two ... 2</p><p>Three ... 3</p></div></front><body><p>Actual content.</p></body></text></TEI>'],
+  ['ranking', doc(['I.','A.','B.','II.','A.','a)','b)','C.','§. 20.','Erster Theil.'].map(x => `<head>${x} Synthetic heading</head><p>Content follows.</p>`).join(''))],
+  ['play', doc(Array.from({length: 16}, (_, i) => `<sp><speaker>${i % 2 ? 'Anna' : 'Bernhard'}</speaker><p>Ein Satz für diese Szene Nummer ${i}.</p><stage>Leise.</stage></sp>`).join(''))],
+  ['malformed', '<TEI><text><body><div><head>Chapter</head><p>Open <hi rendition="#i">italic</p><p>Next &unknown; &#x110000; <choice>raw<reg>regular</choice><note xml:id="broken">unfinished'],
+  ...['-', '‐', '¬', '⸗'].flatMap(h => ['klein', 'Groß', 'und', 'oder', 'éclair', 'αρχή'].map(word => [`hyphen ${h} ${word}`, doc(`<p>Wort${h}<lb/><pb n="3"/>${word}</p>`)] as [string, string])),
+];

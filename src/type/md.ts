@@ -4,25 +4,99 @@ import { I, B, SUP, LNUM } from './faces.js';
 import { gatherNotes, noEnd, oldPages, said } from './gather.js';
 import { asPlay, fromRows } from './plays.js';
 import { fromReferences, lead } from './prose.js';
-import { nice, open, tidy, tongue } from './txt.js';
+import { nice, open, tidy, tongue } from './txt.ts';
+
+/** Mutable document contract shared with txt, gather, plays and prose.
+ * Text, note calls and breaks share a run array; note calls/breaks need no style.
+ * Type-only assertions below retain the original bitwise coercion of missing styles,
+ * and the parser's invariants (raw paragraphs, ranked headings, nonempty matches).
+ */
+export interface MdRun {
+  t?: string;
+  s?: number;
+  n?: string;
+  br?: 1;
+  code?: 1;
+  sec?: number;
+}
+interface MdBlockFields {
+  runs?: MdRun[];
+  rows?: { runs: MdRun[]; head?: boolean }[][];
+  cls?: string;
+  in?: number;
+  gap?: boolean;
+  raw?: string;
+  level?: number;
+  lvl0?: number;
+  lvl?: number;
+  speaker?: number;
+  open?: boolean;
+  depth?: number;
+  join?: boolean;
+  no?: string;
+  cap?: MdRun[];
+  who?: string;
+  sig?: string;
+  first?: boolean;
+  play?: 1;
+  shift?: 1;
+  mute?: 1;
+  align?: string;
+  part?: string;
+}
+export type MdBlock = MdBlockFields & (
+  | { k: 'p'; runs: MdRun[] }
+  | { k: 'h'; runs: MdRun[] }
+  | { k: 'hr' }
+  | { k: 'table'; rows: { runs: MdRun[]; head?: boolean }[][] }
+);
+
+export interface MdStory {
+  title: string;
+  author: string;
+  lang: string;
+  year: number | '';
+  play?: boolean;
+  briefs?: Map<string, Map<string, number>>;
+  images?: Map<string, unknown>;
+  booked?: boolean;
+  poet?: boolean | null;
+  pages?: boolean;
+  paras?: boolean;
+  forms?: Map<string, Map<string, number>>;
+  bookName?: (number: string | number, kind?: string) => string;
+  blocks: MdBlock[];
+  notes: Map<string, MdBlock[]>;
+  others: string[];
+  rights: string[];
+  subtitle?: string;
+  greekTitle?: string;
+  publisher?: string;
+  greek?: number;
+  han?: boolean;
+  eul?: boolean;
+  entries?: boolean;
+}
+interface SpanNotes { has(key: string): boolean; sections?: boolean }
+interface Row { ref: string; t: string }
 
 /** Told by its name, or by headings with # and something else only Markdown has. */
-export function isMarkdown(s, name = '') {
+export function isMarkdown(s: string, name = ''): boolean {
   if (/\.(?:md|markdown|mdown|mkd)$/i.test(name)) return true;
   const bit = s.slice(0, 60000);
   const heads = (bit.match(/^#{1,6} \S.*$/gm) || []).length;
   return heads > 1 && (/\]\((?:https?|#|\.)|\*\*\S|^```|^> |^---\n[\s\S]{0,2000}?\n---$|^\|.*\|$/m.test(bit) || heads > 3 || (!/^#(?![# ])/m.test(bit) && (bit.match(/^#{1,6} .*$/gm) || []).every((x) => x.length < 60) && heads < 0.1 * bit.split('\n').length));
 }
 
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: '\u00a0', mdash: '—', ndash: '–', hellip: '…', copy: '©', apos: "'", lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', bdquo: '„', sbquo: '‚', deg: '°', middot: '·', bull: '•', times: '×', frac12: '½', frac14: '¼', frac34: '¾', sect: '§', para: '¶', dagger: '†', shy: '\u00ad', ensp: ' ', emsp: ' ', thinsp: '\u2009', euro: '€', pound: '£', rarr: '→', larr: '←', iexcl: '¡', iquest: '¿', szlig: 'ß', aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ', oslash: 'ø', Oslash: 'Ø', eth: 'ð', thorn: 'þ', hearts: '♥' };
-const OVER = { acute: '\u0301', grave: '\u0300', circ: '\u0302', uml: '\u0308', tilde: '\u0303', cedil: '\u0327', ring: '\u030a', caron: '\u030c' };
-const entity = (t) => t.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (m, d, x, n) => (d ? String.fromCodePoint(+d) : x ? String.fromCodePoint(parseInt(x, 16)) : NAMED[n] ?? (/^[a-z](?:acute|grave|circ|uml|tilde|cedil|ring|caron)$/i.test(n) ? (n[0] + OVER[n.slice(1)]).normalize('NFC') : m)));
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: '\u00a0', mdash: '—', ndash: '–', hellip: '…', copy: '©', apos: "'", lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', bdquo: '„', sbquo: '‚', deg: '°', middot: '·', bull: '•', times: '×', frac12: '½', frac14: '¼', frac34: '¾', sect: '§', para: '¶', dagger: '†', shy: '\u00ad', ensp: ' ', emsp: ' ', thinsp: '\u2009', euro: '€', pound: '£', rarr: '→', larr: '←', iexcl: '¡', iquest: '¿', szlig: 'ß', aelig: 'æ', AElig: 'Æ', oelig: 'œ', OElig: 'Œ', oslash: 'ø', Oslash: 'Ø', eth: 'ð', thorn: 'þ', hearts: '♥' };
+const OVER: Record<string, string> = { acute: '\u0301', grave: '\u0300', circ: '\u0302', uml: '\u0308', tilde: '\u0303', cedil: '\u0327', ring: '\u030a', caron: '\u030c' };
+const entity = (t: string) => t.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (m: string, d: string | undefined, x: string | undefined, n: string) => (d ? String.fromCodePoint(+d) : x ? String.fromCodePoint(parseInt(x, 16)) : NAMED[n] ?? (/^[a-z](?:acute|grave|circ|uml|tilde|cedil|ring|caron)$/i.test(n) ? (n[0] + OVER[n.slice(1)]).normalize('NFC') : m)));
 
 /** A line's marks as runs. */
-function spans(src, notes) {
-  const runs = [];
-  const push = (t, s) => t && runs.push({ t: entity(t), s });
-  const go = (t, st) => {
+function spans(src: string, notes: SpanNotes): MdRun[] {
+  const runs: MdRun[] = [];
+  const push = (t: string, s: number) => t && runs.push({ t: entity(t), s });
+  const go = (t: string, st: number): void => {
     const re = /\\([\\`*_{}[\]()#+.!|<>~-])|(`+)([\s\S]*?[^`])\2(?!`)|!\[([^\]]*)\]\([^)]*\)|\[\^([^\]\s]+)\]|\[((?:[^[\]]|\[[^\]]*\])+)\](?:\([^()\s]*(?:\([^)]*\)[^()\s]*)?(?:\s+["'][^)]*["'])?\)|\[[^\]]*\])|<((?:https?:\/\/|mailto:)[^>\s]+)>|<br\s*\/?>|<\/?(?:a|abbr|b|big|center|cite|code|dd|del|details|dfn|div|dl|dt|em|figcaption|figure|font|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|section|small|source|span|strike|strong|sub|summary|sup|svg|table|tbody|td|th|thead|tr|tt|u|ul|var|video|h[1-6])(?:\s[^>]*)?\/?>|(\*\*|__)(?=\S)([\s\S]*?\S)\8(?!(?![\u3040-\u30ff\u3400-\u9fff])[\p{L}\p{N}]|\*)|(\*|_)(?=\S)((?:\*\*[^*]+\*\*|(?!\10)[\s\S])*?\S)\10(?!(?![\u3040-\u30ff\u3400-\u9fff])[\p{L}\p{N}])|~~(?=\S)([\s\S]*?\S)~~|\n/gu;
     let at = 0;
     for (const m of t.matchAll(re)) {
@@ -47,10 +121,10 @@ function spans(src, notes) {
 }
 
 /** What stands at its head between --- and ---: { key: value } and the rest. */
-function front(s) {
+function front(s: string): [Record<string, string>, string] {
   const m = s.match(/^\s*---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/);
   if (!m || !/^[\w -]+:/m.test(m[1])) return [{}, s];
-  const about = {};
+  const about: Record<string, string> = {};
   let key = '';
   for (const l of m[1].split('\n')) {
     const q = l.match(/^([\w -]+?)\s*:\s*(.*)$/);
@@ -68,12 +142,12 @@ const RULE = /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
 const HEAD = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const FENCE = /^\s*(```+|~~~+)/;
 
-const cellsOf = (html) => [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) => [...r[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => c[1].replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim()));
+const cellsOf = (html: string) => [...html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) => [...r[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => c[1].replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim()));
 /** The marks of Obsidian, Pandoc and Hugo, in ordinary ones; the addresses gathered at the end; tables in HTML. */
-function others(s, story) {
+function others(s: string, story: MdStory): string {
   const toml = s.match(/^\s*\+\+\+\s*\n([\s\S]*?)\n\+\+\+[ \t]*(?:\n|$)/);
   if (toml) {
-    const get = (k) => (toml[1].match(new RegExp(`^${k}\\s*=\\s*\\[?\\s*["']([^"'\\n]*)["']`, 'im')) || [])[1] || '';
+    const get = (k: string) => (toml[1].match(new RegExp(`^${k}\\s*=\\s*\\[?\\s*["']([^"'\\n]*)["']`, 'im')) || [])[1] || '';
     story.title ||= get('title');
     story.author ||= get('authors?');
     s = s.slice(toml[0].length);
@@ -85,7 +159,7 @@ function others(s, story) {
     story.year ||= +((head[3] || '').match(/\d{4}/) || [0])[0];
     s = s.slice(head[0].length);
   }
-  const code = []; // (what is a piece of a program is left alone)
+  const code: string[] = []; // (what is a piece of a program is left alone)
   s = s.replace(/^[ \t]*(```+|~~~+)[\s\S]*?^[ \t]*\1[ \t]*$|`[^`\n]+`/gm, (m) => `\ue0f0${code.push(m) - 1}\ue0f1`);
   s = s
     .replace(/%%[\s\S]*?%%/g, '')
@@ -101,20 +175,20 @@ function others(s, story) {
     .replace(/<table\b[\s\S]*?<\/table>/gi, (m) => {
       const rows = cellsOf(m).filter((r) => r.length);
       const n = Math.max(0, ...rows.map((r) => r.length));
-      const line = (r) => `| ${[...r, ...Array(n - r.length).fill('')].join(' | ')} |`;
+      const line = (r: string[]) => `| ${[...r, ...Array(n - r.length).fill('')].join(' | ')} |`;
       return n && rows.length ? `\n\n${line(rows[0])}\n|${' --- |'.repeat(n)}\n${rows.slice(1).map(line).join('\n')}\n\n` : m;
     });
   // (^[a note in the line])
   let n = 0;
-  const notes = [];
+  const notes: string[] = [];
   s = s.replace(/\^\[((?:[^[\]]|\[[^\]]*\])+)\]/g, (m, t) => (notes.push(`[^in-line-${++n}]: ${t.replace(/\n/g, ' ')}`), `[^in-line-${n}]`));
   if (n) s += '\n\n' + notes.join('\n\n') + '\n';
   return s.replace(/\ue0f0(\d+)\ue0f1/g, (m, k) => code[+k]);
 }
 
-export function readMd(raw, name, story) {
+export function readMd(raw: string, name: string, story: MdStory): MdStory {
   let [about, s] = front(raw);
-  const get = (...ks) => ks.map((k) => about[k]).find(Boolean) || '';
+  const get = (...ks: string[]) => ks.map((k) => about[k]).find(Boolean) || '';
   story.title ||= get('title');
   story.subtitle ||= get('subtitle', 'title_greek', 'title_original', 'original_title');
   story.greekTitle ||= get('title_greek');
@@ -130,8 +204,8 @@ export function readMd(raw, name, story) {
 
   // “### 45.2”, and under it one verse: a text line by line
   if (/^verse$/i.test(about.format || '') || (s.match(/^#{2,5} (?:book )?\d+[.,:]?\d*[a-z]?\s*$/gim) || []).length > 60) {
-    const rows = [];
-    let ref = null;
+    const rows: Row[] = [];
+    let ref: string | null = null;
     for (const l of s.split('\n')) {
       const h = l.match(/^#{2,5}\s+(.+?)\s*$/);
       if (h) {
@@ -156,7 +230,7 @@ export function readMd(raw, name, story) {
       const at = s.search(/^#{1,3} (?:licen[cs]e|provenance)/im);
       if (at > 0) story.rights.push(...s.slice(at).split('\n').slice(1).map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#]/g, '').trim()).filter((l) => l.length > 3));
       story.title ||= (s.match(/^# (.+)$/m) || [])[1] || name;
-      story.blocks = fromRows(rows, (t) => spans(t.replace(/([*_`])/g, '\\$1'), { has: () => false, sections: false }), story);
+      story.blocks = fromRows(rows, (t: string) => spans(t.replace(/([*_`])/g, '\\$1'), { has: () => false, sections: false }), story);
       story.eul = !!about.eul_wid;
       oldPages(story);
       return story;
@@ -171,8 +245,8 @@ export function readMd(raw, name, story) {
   if ((refs.length > 7 && refs.length > 0.85 * marks.length && (about.eul_wid || (refs.length > 12 && s.length / refs.length < 1300))) || (about.eul_wid && refs.length > 0.8 * marks.filter((h) => !low || /^###/.test(h)).length && refs.length)) {
     const refSet = new Set((about.eul_wid ? marks.filter((h) => !low || /^###/.test(h)) : refs).map((h) => h.trim())); // (“### pro t” too, though nothing in it counts)
     let turn = '';
-    const rows = [];
-    let ref = null;
+    const rows: Row[] = [];
+    let ref: string | null = null;
     for (const l of s.split('\n')) {
       const h = l.match(/^#{1,6}\s+(.+?)\s*$/);
       if (h) ref = /^#{2,5} /.test(l) && refSet.has(l.trim()) ? h[1].replace(/^\[(\d+)\]$/, '($1)') : /^#+ (?:licen[cs]e|provenance)/i.test(l) ? null : ref && /^#{1,2} /.test(l) ? null : ref;
@@ -192,7 +266,7 @@ export function readMd(raw, name, story) {
       if (at > 0) story.rights.push(...s.slice(at).split('\n').slice(1).map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#]/g, '').trim()).filter((l) => l.length > 3));
       story.title ||= (s.match(/^# (.+)$/m) || [])[1] || name;
       story.entries = /^collection$/i.test(about.format || '');
-      story.blocks = fromReferences(rows, (t) => spans(t.replace(/([*_`])/g, '\\$1'), { has: () => false, sections: false }), story);
+      story.blocks = fromReferences(rows, (t: string) => spans(t.replace(/([*_`])/g, '\\$1'), { has: () => false, sections: false }), story);
       story.eul = !!about.eul_wid;
       oldPages(story);
       return story;
@@ -201,7 +275,7 @@ export function readMd(raw, name, story) {
 
   // notes: [^1]: their text, and what is set in under it
   const lines = s.split('\n').map((l) => l.replace(/\t/g, (m, i) => (i < 12 && /^\s*\S+$/.test(l.slice(0, i)) ? '\t' : '    ')));
-  const notes = new Map();
+  const notes: Map<string, string[]> & SpanNotes = new Map();
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^\s{0,3}\[\^([^\]\s]+)\]:\s*(.*)$/);
     if (!m) continue;
@@ -214,7 +288,7 @@ export function readMd(raw, name, story) {
   }
   // (`12.a`, again and again: the sections of an edition)
   notes.sections = (s.match(/`\d{1,4}(?:\.\d{1,3})*\.?[a-f]?`/g) || []).length > 8;
-  const say = (x) => {
+  const say = (x: string): MdRun[] => {
     const runs = spans(x, notes);
     return runs.map(({ code, ...r }) => (r.t && !code ? { ...r, t: tidy(r.t.replace(/\n/g, ' '), t.lang) } : r));
   };
@@ -222,7 +296,7 @@ export function readMd(raw, name, story) {
 
   const { blocks } = story;
   /** Lines to blocks; more: what all of them have (a quotation). */
-  const read = (ls, more = {}) => {
+  const read = (ls: string[], more: { cls?: string } = {}): void => {
     let i = 0;
     let gap = 0;
     while (i < ls.length) {
@@ -236,7 +310,7 @@ export function readMd(raw, name, story) {
       if (f) {
         let e = i + 1;
         while (e < ls.length && !ls[e].trim().startsWith(f[1].slice(0, 3))) e++;
-        for (const c of ls.slice(i + 1, e)) if (c.trim()) blocks.push({ k: 'p', cls: 'verse', in: Math.min(4, Math.round(c.match(/^ */)[0].length / 2)), runs: [{ t: c.trim(), s: 0 }] });
+        for (const c of ls.slice(i + 1, e)) if (c.trim()) blocks.push({ k: 'p', cls: 'verse', in: Math.min(4, Math.round(c.match(/^ */)![0].length / 2)), runs: [{ t: c.trim(), s: 0 }] });
         i = e + 1;
         continue;
       }
@@ -244,14 +318,14 @@ export function readMd(raw, name, story) {
       if (/^(?: {4}|\t)\s*\S/.test(l) && !more.cls && (!i || !ls[i - 1].trim()) && blocks[blocks.length - 1]?.cls !== 'item' && !ITEM.test(l)) {
         while (i < ls.length && (/^(?: {4}|\t)/.test(ls[i]) || (!ls[i].trim() && /^(?: {4}|\t)\s*\S/.test(ls[i + 1] || '')))) {
           const c = ls[i++].replace(/^(?: {4}|\t)/, '');
-          if (c.trim()) blocks.push({ k: 'p', cls: 'verse', in: Math.min(4, Math.round(c.match(/^ */)[0].length / 2)), runs: [{ t: c.trim(), s: 0 }] });
+          if (c.trim()) blocks.push({ k: 'p', cls: 'verse', in: Math.min(4, Math.round(c.match(/^ */)![0].length / 2)), runs: [{ t: c.trim(), s: 0 }] });
         }
         gap = 0;
         continue;
       }
       const h = l.match(HEAD) || (ls[i + 1] && /^\s{0,3}(?:=+|-+)\s*$/.test(ls[i + 1]) && !ITEM.test(l) && !/^\s*[>|]/.test(l) && [0, ls[i + 1].includes('=') ? '#' : '##', l.trim()]);
       if (h) {
-        if (h[2].trim()) blocks.push({ k: 'h', lvl0: 1, level: h[1].length, runs: say(h[2].trim()).map((r) => (r.t ? { ...r, s: r.s & I } : r)) });
+        if (h[2].trim()) blocks.push({ k: 'h', lvl0: 1, level: h[1].length, runs: say(h[2].trim()).map((r) => (r.t ? { ...r, s: r.s! & I } : r)) });
         i += l.match(HEAD) ? 1 : 2;
         gap = 0;
         continue;
@@ -262,15 +336,15 @@ export function readMd(raw, name, story) {
         continue;
       }
       if (/^\s{0,3}>/.test(l)) {
-        const q = [];
+        const q: string[] = [];
         while (i < ls.length && (/^\s{0,3}>/.test(ls[i]) || (ls[i].trim() && q.length && q[q.length - 1].trim()))) q.push(ls[i++].replace(/^\s{0,3}> ?/, ''));
         read(q, { cls: 'quote' });
         continue;
       }
       // a table: its second line is all dashes
       if (l.includes('|') && ls[i + 1] && /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(ls[i + 1]) && ls[i + 1].includes('-')) {
-        const cells = (x) => x.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
-        const rows = [cells(l).map((c) => ({ runs: c ? say(c) : [], head: true }))];
+        const cells = (x: string) => x.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+        const rows: { runs: MdRun[]; head?: boolean }[][] = [cells(l).map((c) => ({ runs: c ? say(c) : [], head: true }))];
         i += 2;
         while (i < ls.length && ls[i].includes('|') && ls[i].trim()) rows.push(cells(ls[i++]).map((c) => ({ runs: c ? say(c) : [] })));
         blocks.push({ k: 'table', rows });
@@ -323,9 +397,9 @@ export function readMd(raw, name, story) {
 }
 
 /** What only the file needs is dropped, what counts lines and sections becomes a count, headings get their rank. */
-function tidied(story, name) {
+function tidied(story: MdStory, name: string): void {
   let { blocks } = story;
-  const flat = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const flat = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   // its title over it all
   const h1 = blocks.findIndex((b) => b.k === 'h');
   // (“# Chapter One … # Chapter Two”: the first of several, with its own text under it, is no title)
@@ -342,7 +416,7 @@ function tidied(story, name) {
     if (flat(said(blocks[h1])) === flat(story.title)) {
       blocks.splice(h1, 1);
       const sub = blocks[h1];
-      if (sub?.k === 'p' && sub.runs.length && sub.runs.every((r) => r.s & I) && said(sub).length < 90) {
+      if (sub?.k === 'p' && sub.runs.length && sub.runs.every((r) => r.s! & I) && said(sub).length < 90) {
         if (!story.subtitle || flat(said(sub)) === flat(story.subtitle)) story.subtitle = said(sub).trim();
         blocks.splice(h1, 1);
       }
@@ -363,7 +437,7 @@ function tidied(story, name) {
     const b = blocks[i];
     if (b.k !== 'p') continue;
     const m = said(b).match(/^([\p{L}_ ]{2,24}):\s*(.*)$/u);
-    if (!m || !(b.runs[0].s & B)) continue;
+    if (!m || !(b.runs[0].s! & B)) continue;
     if (/^author|autor$/i.test(m[1])) story.author ||= m[2].trim();
     else if (/^translat|^edit/i.test(m[1])) story.others.push(m[2].trim());
     else if (!/_|^(?:source|url|link|date|year|language|licen[cs]e|isbn|doi)$/i.test(m[1])) continue;
@@ -373,7 +447,7 @@ function tidied(story, name) {
   if (first >= 0 && first < 3 && /^(?:text|the text|texte|testo|κείμενον?)$/i.test(said(blocks[first]).trim())) blocks.splice(first, 1);
   // who may use it, at its end
   const lic = blocks.findIndex((b, i) => b.k === 'h' && i > blocks.length * 0.6 && /^(?:licen[cs]es?|copyright|rights|provenance|licen[cs]es? and \p{L}+)$/iu.test(said(b).trim()));
-  if (lic >= 0 && !blocks.slice(lic + 1).some((b) => b.k === 'h' && b.level <= blocks[lic].level)) {
+  if (lic >= 0 && !blocks.slice(lic + 1).some((b) => b.k === 'h' && b.level! <= blocks[lic].level!)) {
     const rest = blocks.slice(lic + 1).filter((b) => b.k === 'p').map((b) => said(b).trim());
     if (rest.join('').length < 1500) {
       story.rights.push(...rest);
@@ -381,12 +455,12 @@ function tidied(story, name) {
     }
   }
   // `12.a` by itself: a section of the text begins; “5⇥verse”: its count
-  const out = [];
+  const out: MdBlock[] = [];
   let sec = '';
   const counted = blocks.filter((b) => b.raw && /^\s*\d{1,5}[a-z]?\t\S/.test(b.raw)).length;
   const verse = counted > 5 && blocks.filter((b) => b.raw && /^\s*\d{1,5}[a-z]?\t\S.{0,85}$/.test(b.raw)).length > 0.8 * counted;
-  const names = new Map();
-  const who = (b) => (b.runs[0]?.s & B && b.runs.length > 1 ? b.runs[0].t.trim().replace(/[.:]$/, '') : '');
+  const names = new Map<string, number>();
+  const who = (b: { runs: MdRun[] }) => (b.runs[0]?.s! & B && b.runs.length > 1 ? b.runs[0].t!.trim().replace(/[.:]$/, '') : '');
   for (const b of blocks) if (b.k === 'p') {
     const r = b.runs.filter((q) => q.t && !/^\d{1,5}[a-z]?\s*$/.test(q.t));
     const w = who({ runs: r });
@@ -403,7 +477,7 @@ function tidied(story, name) {
     if (no) {
       // (its number is the first run's beginning)
       let n = no[1].length;
-      b.runs = b.runs.flatMap((r) => {
+      b.runs = b.runs!.flatMap((r) => {
         if (!r.t || n < 0) return [r];
         const cut = r.t.replace(/^\s*/, '');
         if (n > 0 && cut.startsWith(no[1])) {
@@ -413,14 +487,14 @@ function tidied(story, name) {
         }
         return [r];
       });
-      if (b.runs[0]?.t) b.runs[0].t = b.runs[0].t.trimStart();
+      if (b.runs![0]?.t) b.runs![0].t = b.runs![0].t.trimStart();
       if (verse) {
         b.cls = 'verse';
         b.in = 0;
         if (+no[1] % 5 === 0) b.no = no[1];
       } else sec = no[1];
     }
-    if (b.k === 'p' && talk && who(b) && names.get(who(b)) > 1) {
+    if (b.k === 'p' && talk && who(b) && names.get(who(b))! > 1) {
       const w = who(b);
       if (b.cls === 'verse') {
         out.push({ k: 'h', speaker: 1, lvl: 1, open: false, runs: [{ t: w, s: 0 }] });
@@ -439,12 +513,12 @@ function tidied(story, name) {
     out.push(b);
   }
   // ranks: 0 the highest there is
-  const ranks = [...new Set(out.filter((b) => b.k === 'h' && !b.speaker).map((b) => b.level))].sort((a, b) => a - b);
-  let prev = null;
+  const ranks = [...new Set(out.filter((b) => b.k === 'h' && !b.speaker).map((b) => b.level))].sort((a, b) => a! - b!);
+  let prev: MdBlock | null = null;
   for (const b of out) {
     if (b.k === 'h' && !b.speaker) {
       b.depth = Math.min(3, ranks.indexOf(b.level));
-      b.join = !!prev && prev.k === 'h' && !prev.speaker && prev.depth < b.depth;
+      b.join = !!prev && prev.k === 'h' && !prev.speaker && prev.depth! < b.depth;
       b.open = b.depth < 2 && !b.join;
       b.lvl = b.open || b.join ? 0 : Math.max(1, b.depth);
     }

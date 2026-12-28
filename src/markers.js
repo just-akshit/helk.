@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { makeSkin } from './binding.js';
-import { fromOf, leavesOf, pageOf } from './leaves.js';
+import { fromOf, leavesOf, pageOf } from './leaves.ts';
 import { Numbers } from './text.js';
 
 // a strip of coloured paper: how wide, how far it sticks out and is stuck down, how far a tap raises it (cm)

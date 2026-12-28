@@ -6,9 +6,46 @@
 // What it goes by, above all: would the next line's first word still have fitted on this one? In prose it never would, the
 // line was full; where it would, the line was ended on purpose: verse, a list, an address.
 
+import type { MdRun, MdBlock, MdStory } from './md.ts';
+
+/** Assertions below erase only: zero-length regex matches, membership checks, parser-created
+ * heading ranks/text, numeric style keys (not their ! flags).
+ * Missing style/depth values keep JavaScript's original bitwise/Math coercion.
+ */
+/** Text runs also include unstyled note calls and explicit breaks after gathering. */
+export type TxtRun = MdRun;
+export type TxtBlock = MdBlock & { one?: string; toc?: boolean };
+export interface TxtStory extends MdStory {
+  blocks: TxtBlock[];
+  notes: Map<string, TxtBlock[]>;
+  gutenberg?: boolean;
+  said?: string;
+  told?: boolean;
+  fronted?: boolean;
+  nobody?: boolean;
+  inVerse?: boolean;
+  kind?: string;
+}
+/** Minimal mutable heading contract: EPUB/TEI also pass image and other block kinds. */
+interface OpenBlock {
+  k: string;
+  runs?: TxtRun[];
+  open?: boolean;
+  depth?: number;
+  lvl0?: number;
+  lvl?: number;
+  join?: boolean;
+}
+interface Group { lines: string[]; gap: number; inset: number }
+interface ContentsName { k: string; t: string; inset: number }
+interface ContentsList { from: number; to: number; names: ContentsName[]; plates: boolean; pages: number; bare?: boolean }
+interface TitleCandidate { score: number; t: string; k: string; c: number }
+// Unadorned keys hold styles; the same key followed by ! records an explicit legend.
+type Legend = { [mark: string]: number | boolean | undefined };
+
 import { I, B, SC, SUP, LNUM, WIDE } from './faces.js';
 import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.js';
-import { isMarkdown, readMd } from './md.js';
+import { isMarkdown, readMd } from './md.ts';
 import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
 import { counted, fromReferences, isNotes } from './prose.js';
 export { decodeText, noText } from './letterset.js';
@@ -34,9 +71,9 @@ const WORDS = {
   eo: 'kaj estas mi li ke al kun sed oni estis tiu',
 };
 /** What a library calls them. */
-export const NAMES = { english: 'en', german: 'de', french: 'fr', italian: 'it', spanish: 'es', latin: 'la', dutch: 'nl', swedish: 'sv', danish: 'da', norwegian: 'no', finnish: 'fi', portuguese: 'pt', polish: 'pl', czech: 'cs', hungarian: 'hu', catalan: 'ca', romanian: 'ro', esperanto: 'eo', russian: 'ru', japanese: 'ja' };
+export const NAMES: Record<string, string> = { english: 'en', german: 'de', french: 'fr', italian: 'it', spanish: 'es', latin: 'la', dutch: 'nl', swedish: 'sv', danish: 'da', norwegian: 'no', finnish: 'fi', portuguese: 'pt', polish: 'pl', czech: 'cs', hungarian: 'hu', catalan: 'ca', romanian: 'ro', esperanto: 'eo', russian: 'ru', japanese: 'ja' };
 /** The language a file says it is in, if the text agrees that it could be: “Finnish” → fi. */
-export function declared(name, guess) {
+export function declared(name: unknown, guess: string): string {
   const l = NAMES[String(name || '').trim().toLowerCase().split(/[ ,(]/)[0]];
   const own = guess.split('-')[0];
   if (!l || l === own || /^(?:zh|grc|el|ja|ru)/.test(guess)) return guess;
@@ -45,7 +82,7 @@ export function declared(name, guess) {
   return near.some((g) => g.includes(l) && g.includes(own)) || !/^(?:en|de|fr|it|es|la)$/.test(l) ? l : guess;
 }
 /** { lang, greek (share of its letters) } */
-export function tongue(text) {
+export function tongue(text: string): { lang: string; greek: number; han?: number; none?: boolean } {
   const s = text.length > 60000 ? text.slice(0, 20000) + text.slice(text.length >> 1, (text.length >> 1) + 20000) : text;
   const letters = (s.match(/\p{L}/gu) || []).length || 1;
   const greek = (s.match(/[\u0370-\u03ff\u1f00-\u1fff]/g) || []).length / letters;
@@ -54,15 +91,15 @@ export function tongue(text) {
   if (han > 0.3) return { lang: 'zh', greek: 0, han };
   if (greek > 0.5) return { lang: /[\u1f00-\u1fff]/.test(s) ? 'grc' : 'el', greek };
   if ((s.match(/[\uac00-\ud7a3]/g) || []).length / letters > 0.4) return { lang: 'ko', greek };
-  const count = new Map();
+  const count = new Map<string, number>();
   for (const w of s.toLowerCase().match(/\p{L}+/gu) || []) count.set(w, (count.get(w) || 0) + 1);
   const cyr = (s.match(/[\u0400-\u04ff]/g) || []).length / letters;
   if (cyr > 0.5) return { lang: 'ru', greek };
-  const often = (ws) => ws.split(' ').reduce((n, w) => n + (count.get(w) || 0), 0);
+  const often = (ws: string) => ws.split(' ').reduce((n, w) => n + (count.get(w) || 0), 0);
   // (Yiddish is written in Hebrew letters, Persian and Urdu in Arabic ones and a few of their own)
   if ((s.match(/[\u0590-\u05ff]/g) || []).length / letters > 0.5) return { lang: often('און די איז דער האָט האט מיט פֿון פון זיך ניט נישט') > 2 * often('את של על לא אל כי אשר הוא') ? 'yi' : 'he', greek };
   if ((s.match(/[\u0600-\u06ff]/g) || []).length / letters > 0.5) {
-    const own = (re) => (s.match(re) || []).length / letters;
+    const own = (re: RegExp) => (s.match(re) || []).length / letters;
     return { lang: own(/[ٹڈڑںےہھ]/g) > 0.02 ? 'ur' : own(/[پچژگک\u06cc]/g) > 0.02 || often('است که این از را با به می') > 2 * often('في من على أن إلى ما لا') ? 'fa' : 'ar', greek };
   }
   let best = 'en';
@@ -81,7 +118,7 @@ export function tongue(text) {
 }
 
 /** Straight quotes round, hyphens for dashes long, three points one sign. */
-export function tidy(s, lang = 'en') {
+export function tidy(s: string, lang = 'en') {
   if (lang === 'zh') return s.replace(/[ \t]+/g, ' ').replace(/(?<=[\u3000-\u9fff\uff00-\uffef]) (?=[\u3000-\u9fff\uff00-\uffef])/g, '').replace(/\.{3,}|。{3,}/g, '……').replace(/"([^"\n]{0,400})"/g, '“$1”').replace(/`\s*([^`'\n]{1,120}?)\s*'/g, '‘$1’');
   const de = /^de/.test(lang);
   let t = s
@@ -99,11 +136,11 @@ export function tidy(s, lang = 'en') {
 
 const STARTS = /[\s([{—–„“‘‚«»_*/\u2014-]/;
 /** " and ' as a printer has them. Where nothing tells which way one faces, it closes what is open. */
-export const quoted = (t, lang = 'en') => quotedSigns(t.replace(/``/g, '"').replace(/''/g, '"'), lang).join('');
+export const quoted = (t: string, lang = 'en') => quotedSigns(t.replace(/``/g, '"').replace(/''/g, '"'), lang).join('');
 /** The same, for each sign what becomes of it (so that text in pieces keeps its pieces). */
-export function quotedSigns(t, lang = 'en') {
+export function quotedSigns(t: string, lang = 'en') {
   const [o, c, o1, c1] = /^(?:de|cs)/.test(lang) ? ['„', '“', '‚', '‘'] : /^(?:fi|sv)/.test(lang) ? ['”', '”', '’', '’'] : /^(?:pl|hu|ro)/.test(lang) ? ['„', '”', '‚', '’'] : /^(?:da|no)/.test(lang) ? ['»', '«', '›', '‹'] : /^ru/.test(lang) ? ['«', '»', '„', '“'] : /^fr/.test(lang) ? ['«\u202f', '\u202f»', '“', '”'] : ['“', '”', '‘', '’'];
-  const out = [];
+  const out: string[] = [];
   let open = false;
   let single = false;
   for (let i = 0; i < t.length; i++) {
@@ -126,7 +163,7 @@ export function quotedSigns(t, lang = 'en') {
       else out.push('’');
       continue;
     }
-    const opening = starts && !ends ? true : ends && !starts ? false : !open;
+    const opening: boolean = starts && !ends ? true : ends && !starts ? false : !open;
     // (“schon vergeben,"antwortete”: the space was forgotten)
     out.push((opening && !starts && /[\p{L},;.!?]/u.test(a) ? ' ' : '') + (opening ? o : c) + (!opening && /\p{L}/u.test(z) && !starts ? ' ' : ''));
     open = opening;
@@ -136,9 +173,9 @@ export function quotedSigns(t, lang = 'en') {
 
 // What each of the typists' signs stands for in the text at hand; most say it themselves (“gesperrt: +Pluszeichen+”, “Italic
 // text is denoted by _underscores_”), each in another way.
-const USUAL = { _: I, '=': B, '+': WIDE, '~': WIDE };
+const USUAL: Legend = { _: I, '=': B, '+': WIDE, '~': WIDE };
 let signs = USUAL;
-const MEANS = [
+const MEANS: [number, RegExp][] = [
   [WIDE, /gesperrt|sperr|spaced|spacing|spärr|harvennet|spaziat|spatie|espacé|espaciad/i],
   [B, /\bfett(?:e[rnsm]?|druck|gedruckt\w*|schrift|gesetzt\w*)?\b|\bbold|\bemboldened|\bgras(?:se)?\b|negrit[ao]|grassetto|lihavo|\bvet(?:te|gedrukt)?\b/i],
   [SC, /kapit[aä]l|small.?cap|petites.cap|versalit|maiuscolett|klein.?kapit|kapiteel/i],
@@ -147,7 +184,7 @@ const MEANS = [
 ];
 const NOTED = /transcri|transkri|\boriginal|\btext\b|\btype(?:s|face)?\b|\bfonts?\b|schrift|\bdruck|typogr|\btesto\b|\bcaract|carattere|underscore|unterstrich|gleichheits|pluszeichen|tilde|symbol|\bindicat|markier|indiqu/i;
 /** The text's own word for its signs, from its first pages and its last. */
-export function legendOf(s) {
+export function legendOf(s: string): Legend {
   const out = { ...USUAL };
   const zone = (s.slice(0, 14000) + '\n\n' + s.slice(-9000)).replace(/[|│]/g, ' ').replace(/[ \t]*\n(?!\s*\n)[ \t]*/g, ' ')
     .split(/\n\s*\n/)
@@ -156,7 +193,7 @@ export function legendOf(s) {
     .join('\n\n');
   for (const m of zone.matchAll(/(?<![\p{L}\d])([_=+~$#])(?=[^\s_=+~$#])([^\n_=+~$#]{2,40})\1(?![\p{L}\d])/gu)) {
     // the last word before it that says what type it is, or the first after
-    const before = zone.slice(Math.max(0, m.index - 130), m.index).split(/\n\s*\n|(?<=[a-zäöü)“”"_=+~$#])\.\s|;\s/).pop();
+    const before = zone.slice(Math.max(0, m.index - 130), m.index).split(/\n\s*\n|(?<=[a-zäöü)“”"_=+~$#])\.\s|;\s/).pop()!;
     const after = zone.slice(m.index + m[0].length, m.index + m[0].length + 60).split(/\n|[.;,]/)[0];
     // (“=fett=”, “_italics_”: it says so itself)
     const itself = MEANS.find(([, re]) => re.test(m[2]));
@@ -165,7 +202,7 @@ export function legendOf(s) {
       continue;
     }
     if (!/:|is |are |ist |wird|with|by|in |as |durch|mit|con |par |entre|enclos|surround|denot|marked|indicat|marqu|dargestellt|ausgezeichnet|gekennzeichnet|markier/i.test(before + after)) continue;
-    let best = null;
+    let best: { style: number; at: number } | null = null;
     for (const [style, re] of MEANS) {
       const all = [...before.matchAll(new RegExp(re.source, 'gi'))];
       if (all.length && (!best || all[all.length - 1].index > best.at)) best = { style, at: all[all.length - 1].index };
@@ -181,9 +218,9 @@ export function legendOf(s) {
 const RAISED = /\^(?:\{([^{}\n]{1,12})\}|([\p{L}\d]{1,3})(?![\p{L}\d]))/gu;
 
 /** The marks typists used, as runs: _italics_, *bold* or =bold=, {17} for the pages of an older edition. */
-export function inline(s) {
-  const runs = [];
-  const push = (t, st = 0) => t && runs.push({ t, s: st });
+export function inline(s: string): TxtRun[] {
+  const runs: (TxtRun & { t: string; s: number })[] = [];
+  const push = (t: string, st = 0) => t && runs.push({ t, s: st });
   const re = /(?<![\p{L}\d*=&#+~$])(\*\*?|=|&|#|\+|~|\$)(?=[\p{L}“„"'‘»«\d(])((?:(?!\1)[^\n]){1,1500}?)(?<=[\p{L}.,;:!?”“"'’»«\d)])\1(?![\p{L}*=&#+~$\d])|\{(\d{1,4}[a-f]?|[IVXLC]+)\} ?/gu;
   let at = 0;
   for (const m of s.matchAll(re)) {
@@ -191,7 +228,7 @@ export function inline(s) {
     if (m[3]) runs.push({ t: m[3], s: SUP | LNUM, sec: 1 }, { t: '\u2009', s: 0, sec: 1 });
     // (“$5 here, $”: a sign that stands for itself, unless the text says otherwise)
     else if (/[$#&]/.test(m[1]) && signs[m[1]] === undefined) push(m[0]);
-    else push(m[2], signs[m[1]] ?? B);
+    else push(m[2], (signs[m[1]] as number | undefined) ?? B);
     at = m.index + m[0].length;
   }
   push(s.slice(at));
@@ -199,7 +236,7 @@ export function inline(s) {
   if (s.includes('^')) for (let i = 0; i < runs.length; i++) {
     const r = runs[i];
     if (r.sec || !r.t.includes('^')) continue;
-    const bits = [];
+    const bits: (TxtRun & { t: string; s: number })[] = [];
     let from = 0;
     for (const m of r.t.matchAll(RAISED)) {
       if (m.index > from) bits.push({ t: r.t.slice(from, m.index), s: r.s });
@@ -219,27 +256,27 @@ const PART = new RegExp(`^(?:BOOK|PART|VOLUME|ACT|Book|Part|Volume|Act|BUCH|TEIL
 const CHAPTER = new RegExp(`^(?:CHAPTER|Chapter|CHAP\\.|Chap\\.|SCENE|Scene|SCÈNE|Scène|SZENE|Szene|SCENA|Scena|ESCENA|Escena|CANTO|Canto|LETTER|Letter|KAPITEL|Kapitel|CAPITEL|Capitel|CHAPITRE|Chapitre|CAPITOLO|Capitolo|CAPÍTULO|Capítulo|CAPUT|Caput|§)\\s*${NUMBER}\\b.{0,90}$`, 'u');
 const ORDINAL = /^\p{Lu}\p{L}+(?:te[rs]?|ième|ier|ière) (?:Kapitel|Capitel|Aufzug|Auftritt|Akt|Act|Acte|S[cz]ene|Scène|Bild|Brief|Gesang|Abschnitt|Tableau)\b.{0,70}$/u;
 const NUMERAL = /^(?:[IVXLC]+|\d{1,3})\.?$/;
-export const isChapter = (t) => CHAPTER.test(t) || ORDINAL.test(t);
+export const isChapter = (t: string) => CHAPTER.test(t) || ORDINAL.test(t);
 const HANHEAD = /^(?:正文\s*)?(?:第[〇零一二三四五六七八九十百千兩\d]+[章回節节卷部篇集折幕]|卷[〇零一二三四五六七八九十百上中下\d]+|[序跋]|序言|前言|自序|後記|后记|引子|楔子|尾聲|尾声|附錄|附录)(?:[\s:：.、]|$)?.{0,40}$/u;
 const HANPART = /^(?:第[〇零一二三四五六七八九十百千兩\d]+[卷部集]|[上中下][卷部編编])/u;
 const SOLO = /^(?:PREFACE|INTRODUCTION|CONCLUSION|EPILOGUE|PROLOGUE|APPENDIX|FOREWORD|AFTERWORD|DEDICATION|INDEX|NOTES?|CONTENTS|VORWORT|EINLEITUNG|NACHWORT|INHALT|ANHANG|SCHLUSS|PRÉFACE|AVANT-PROPOS|PRAEFATIO|Preface|Introduction|Conclusion|Epilogue|Prologue|Appendix|Foreword|Afterword|Contents|Vorwort|Einleitung|Nachwort|Inhalt|Anhang|Préface|Praefatio)\b.{0,40}$/u;
 const BREAK = /^\s*(?:(?:[*•·—–=~#_-]\s*){3,}|\[?[=_~-]{4,}\]?|\*|⁂|§|oOo)\s*$/;
 
 // (“Part of him wanted to stay.”: a sentence that begins with such a word)
-const sentence = (l) => /^\p{L}+,?\s+\p{Ll}/u.test(l) && /[.!?”"]$/.test(l) && !/^\p{L}+ (?:the )?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|one|two|three|four|five|six|seven|eight|nine|ten)\b/iu.test(l);
+const sentence = (l: string) => /^\p{L}+,?\s+\p{Ll}/u.test(l) && /[.!?”"]$/.test(l) && !/^\p{L}+ (?:the )?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|one|two|three|four|five|six|seven|eight|nine|ten)\b/iu.test(l);
 
-const capsShare = (s) => {
+const capsShare = (s: string) => {
   const l = s.match(/\p{L}/gu) || [];
   return l.length ? l.filter((c) => c !== c.toLowerCase()).length / l.length : 0;
 };
-const median = (a) => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0);
+const median = (a: number[]) => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : 0);
 
-const norm = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const plain = (x) => x.lines.map((l) => l.trim()).join(' ').replace(/\s+/g, ' ');
-const firstWord = (l) => (l.trim().match(/^\S+/) || [''])[0].length;
+const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const plain = (x: Pick<Group, 'lines'>) => x.lines.map((l) => l.trim()).join(' ').replace(/\s+/g, ' ');
+const firstWord = (l: string) => (l.trim().match(/^\S+/) || [''])[0].length;
 
 /** Of its lines but the last: how many could have taken the next one's first word too, if they had been w long? */
-export function free(lines, w) {
+export function free(lines: string[], w: number): number {
   if (lines.length < 2) return 0;
   let n = 0;
   for (let i = 0; i + 1 < lines.length; i++) if (lines[i].length + 1 + firstWord(lines[i + 1]) <= w) n++;
@@ -247,12 +284,12 @@ export function free(lines, w) {
 }
 
 /** What Project Gutenberg says before and after a text. */
-function gutenberg(s, story) {
+function gutenberg(s: string, story: TxtStory): string {
   const start = s.search(/^\*\*\* ?START OF (?:THE|THIS) PROJECT GUTENBERG.*$/im);
   if (start >= 0) {
     const head = s.slice(0, start);
     story.gutenberg = true;
-    const get = (k) => (head.match(new RegExp(`^${k}:[ \\t]*(.+(?:\\n[ \\t]+\\S.*)*)`, 'im')) || [])[1]?.replace(/\s+/g, ' ').trim();
+    const get = (k: string) => (head.match(new RegExp(`^${k}:[ \\t]*(.+(?:\\n[ \\t]+\\S.*)*)`, 'im')) || [])[1]?.replace(/\s+/g, ' ').trim();
     story.title = quoted(get('Title') || '');
     story.said = get('Language') || '';
     const who = get('Author') || '';
@@ -279,7 +316,7 @@ function gutenberg(s, story) {
 }
 
 /** What a file says of itself at its head, a line each: “Title: …”; and Eulogikon's, which has a form of its own. */
-function itself(s, story) {
+function itself(s: string, story: TxtStory): string {
   const eul = s.match(/^\s*(.+)\n(?:(.+)\n)?by (.+)\neul_wid:.*\n([\s\S]*?)\nText\n-{3,}\n/);
   if (eul) {
     story.title = eul[1].trim();
@@ -316,7 +353,7 @@ function itself(s, story) {
   const top = s.match(/^\s*(?:---\n)?((?:(?:title|author|editor|subtitle|language|lang|year|date|translator|publisher|titel|autor|untertitel|sprache|jahr)\s*:.*\n)+)(?:---\n)?/i);
   if (!top) return s;
   for (const l of top[1].trim().split('\n')) {
-    const [, k, v] = l.match(/^\s*(\w+)\s*:\s*(.*)$/);
+    const [, k, v] = l.match(/^\s*(\w+)\s*:\s*(.*)$/)!;
     const val = v.trim().replace(/^["'](.*)["']$/, '$1');
     if (!val) {
       if (/^aut/i.test(k)) story.nobody = true;
@@ -337,17 +374,17 @@ function itself(s, story) {
  * “12.3⇥text”: where each line stands in the edition it is quoted by, in a column of its own. Verse gets its count beside it,
  * prose small figures where a new section begins.
  */
-function byReference(lines, story) {
+function byReference(lines: string[], story: TxtStory): TxtBlock[] | null {
   // (a name on a line of its own, without a reference, is who speaks)
-  const name = (l) => /^\s*[〈⟨<[]?\p{Lu}[\p{Lu}\p{M} .,'’΄〉⟩>\]]{1,40}(?:\s*\([^()]*\))?\s*$/u.test(l) && /\p{Lu}\p{M}*\p{Lu}/u.test(l);
+  const name = (l: string) => /^\s*[〈⟨<[]?\p{Lu}[\p{Lu}\p{M} .,'’΄〉⟩>\]]{1,40}(?:\s*\([^()]*\))?\s*$/u.test(l) && /\p{Lu}\p{M}*\p{Lu}/u.test(l);
   const rows = lines.filter((l) => l.trim() && !name(l)).map((l) => l.match(/^([^\t]{1,32})\t+(.*)$/));
   if (rows.length < (story.eul ? 1 : 8) || rows.filter(Boolean).length < 0.7 * rows.length) return null;
   // (words before a tab, a list's, a table's, who says it, are no reference; nor are the numbers of a few clauses)
-  const had = rows.filter(Boolean);
+  const had = rows.filter(Boolean) as RegExpMatchArray[];
   if (!story.eul) {
     // (“1.5”, “book 1.5”, “Apol. 17a”: figures, and before them always the same word)
     const own = had.map((m) => m[1].trim().match(/^(\P{Nd}*?)\s*(?:\d+\s?[a-f]?[.:,\s]*)+$/u));
-    if (own.filter(Boolean).length < 0.95 * own.length || new Set(own.filter(Boolean).map((m) => m[1])).size > 1 || (had.length < 40 && had.every((m) => /^\s*\d+[.)]?\s*$/.test(m[1])))) return null;
+    if (own.filter(Boolean).length < 0.95 * own.length || new Set((own.filter(Boolean) as RegExpMatchArray[]).map((m) => m[1])).size > 1 || (had.length < 40 && had.every((m) => /^\s*\d+[.)]?\s*$/.test(m[1])))) return null;
   }
   const list = lines.map((l) => l.match(/^([^\t]{1,32})\t+(.*)$/) || [l, '', l]).map(([, ref, t]) => ({ ref: ref.trim(), t: t.trim() })).filter((r) => r.t || r.ref);
   const lens = list.map((r) => r.t.length).sort((a, b) => a - b);
@@ -358,17 +395,17 @@ function byReference(lines, story) {
   return (verse ? fromRows : fromReferences)(list, inline, story);
 }
 
-const hanHead = (l) => l.trim().length < 46 && HANHEAD.test(l.trim()) && !/[，。；！？．]$/.test(l.trim());
+const hanHead = (l: string) => l.trim().length < 46 && HANHEAD.test(l.trim()) && !/[，。；！？．]$/.test(l.trim());
 
 /** Set in, and so are the lines after it: no new paragraph, but what hangs under the line before. */
-const hanging = (lines, n, inset, g) => {
+const hanging = (lines: string[], n: number, inset: number, g: Group) => {
   if (/^\s*\[(?:\d{1,3}|[a-z*†‡]|Footnote)/.test(g.lines[0])) return true;
   const nx = lines[n + 1] || '';
-  return nx.trim() ? nx.match(/^ */)[0].length >= inset : g.lines.length === 1 && /^\s*(?:\[|\d{1,3}[.)]|[*•-] )/.test(g.lines[0]);
+  return nx.trim() ? nx.match(/^ */)![0].length >= inset : g.lines.length === 1 && /^\s*(?:\[|\d{1,3}[.)]|[*•-] )/.test(g.lines[0]);
 };
 
 /** The lines in groups, as empty lines (or a first line set in) part them. */
-function grouped(lines) {
+function grouped(lines: string[]) {
   const full = lines.filter((l) => l.trim());
   const lens = full.map((l) => l.length).sort((a, b) => a - b);
   const long = lens[Math.floor(lens.length * 0.92)] || 70;
@@ -391,9 +428,9 @@ function grouped(lines) {
   const spread = !single && parts > 12 && runsOf1 > 0.95 * parts && full.filter((l) => l.length > long * 0.8 && !/[.!?:;”"’'»)]\s*$/.test(l)).length > 0.35 * full.length;
   // paragraphs told by their first line, set in, though there are empty lines too (round the headings, the pages' numbers):
   // how far in, and how often
-  const inOf = (l) => l.match(/^ */)[0].length;
-  const ins = new Map();
-  const ends = (l) => /[.!?…”"’'»)—*_-]\s*$/.test(l);
+  const inOf = (l: string) => l.match(/^ */)![0].length;
+  const ins = new Map<number, number[]>();
+  const ends = (l: string) => /[.!?…”"’'»)—*_-]\s*$/.test(l);
   for (let i = 1; i + 1 < lines.length; i++) {
     const n = inOf(lines[i]);
     if (n > 0 && n < 9 && lines[i].trim() && lines[i - 1].trim() && !inOf(lines[i - 1]) && lines[i].length > 0.5 * long && (!lines[i + 1].trim() || !inOf(lines[i + 1]))) {
@@ -405,9 +442,9 @@ function grouped(lines) {
   const [step, [often, never]] = [...ins].sort((a, b) => b[1][0] - a[1][0])[0] || [0, [0, 0]];
   const setIn = !single && often > 12 && often > 0.2 * parts && often > 3 * never && often < 0.28 * full.length ? step : 0;
   const bareLines = single && blanks < 0.02 && lines.length > 5; // (no empty line at all: every line is a paragraph)
-  const headed = (l) => CHAPTER.test(l.trim()) || ORDINAL.test(l.trim()) || /^(?:BOOK|PART|VOLUME|TEIL|BUCH) (?:[IVXLC]+|\d+|THE \w+|ONE|TWO|THREE|FOUR|FIVE)\b/.test(l.trim());
+  const headed = (l: string) => CHAPTER.test(l.trim()) || ORDINAL.test(l.trim()) || /^(?:BOOK|PART|VOLUME|TEIL|BUCH) (?:[IVXLC]+|\d+|THE \w+|ONE|TWO|THREE|FOUR|FIVE)\b/.test(l.trim());
   /** Short lines one under the other that don't end as sentences do: a poem in such a text. */
-  const poem = (n) => {
+  const poem = (n: number) => {
     let [a, b] = [n, n];
     while (a > 0 && lines[a - 1].trim() && lines[a - 1].length < 66 && !headed(lines[a - 1])) a--;
     while (b + 1 < lines.length && lines[b + 1].trim() && lines[b + 1].length < 66 && !headed(lines[b + 1])) b++;
@@ -415,8 +452,8 @@ function grouped(lines) {
     return a < n && run.length > 3 && run.filter((l) => !ends(l)).length > 0.4 * run.length;
   };
   const noted = full.filter((l) => /^\s*\[(?:\d{1,3}|[a-z]|Footnote[^\]]*)[\]:]\s*\S/.test(l)).length > 2; // (notes one under the other)
-  const groups = [];
-  let g = null;
+  const groups: Group[] = [];
+  let g: Group | null = null;
   let gap = 9;
   for (let n = 0; n < lines.length; n++) {
     const l = lines[n];
@@ -425,7 +462,7 @@ function grouped(lines) {
       if (!spread || gap > 1) g = null;
       continue;
     }
-    const inset = l.match(/^[ \u3000]*/)[0].length;
+    const inset = l.match(/^[ \u3000]*/)![0].length;
     let fresh = false;
     if (g) {
       const prev = g.lines[g.lines.length - 1];
@@ -435,7 +472,7 @@ function grouped(lines) {
       else if (blanks < 0.06 && ((headed(l) && ends(prev)) || (headed(prev) && g.lines.length === 1 && prev.length < 66))) fresh = true;
       else if (/^\u3000{2}/.test(l) || (/^ {2,8}[\u3400-\u9fff「『“]/.test(l) && !/^ /.test(prev.length > 20 ? '' : prev))) fresh = true;
       else if (setIn && Math.abs(inset - setIn) < 2 && !hanging(lines, n, inset, { ...g, lines: [prev] })) fresh = !inOf(prev) || ends(prev);
-      else if (blanks < 0.06) fresh = (inset > g.inset && inset - g.inset < 9 && inset > prev.match(/^ */)[0].length && !hanging(lines, n, inset, g)) || (inset === g.inset && prev.length + 1 + firstWord(l) < long * 0.86 && /[.!?:”"»]\s*$/.test(prev));
+      else if (blanks < 0.06) fresh = (inset > g.inset && inset - g.inset < 9 && inset > prev.match(/^ */)![0].length && !hanging(lines, n, inset, g)) || (inset === g.inset && prev.length + 1 + firstWord(l) < long * 0.86 && /[.!?:”"»]\s*$/.test(prev));
     }
     if (!g || fresh) groups.push((g = { lines: [], gap: g ? 0 : gap, inset }));
     g.lines.push(l);
@@ -451,24 +488,24 @@ function grouped(lines) {
 }
 
 /** What a scanner read with the text: the head and the number of every page. Gone, and paragraphs they cut are whole again. */
-function unpaged(groups) {
-  const one = (x) => x.lines.length === 1 && x.lines[0].trim().length < 64;
-  const bare = (x) => /^[^\p{L}\p{N}]*\d{1,4}[^\p{L}\p{N}]*$/u.test(x.lines[0]);
-  const key = (x) => norm(x.lines[0].replace(/[\dIlo«°]*\d[\dIlo«°]*/g, ' ')).replace(/\b\p{L}\b/gu, '').replace(/\s+/g, ' ').trim();
-  const count = new Map();
+function unpaged(groups: Group[]) {
+  const one = (x: Group) => x.lines.length === 1 && x.lines[0].trim().length < 64;
+  const bare = (x: Group) => /^[^\p{L}\p{N}]*\d{1,4}[^\p{L}\p{N}]*$/u.test(x.lines[0]);
+  const key = (x: Group) => norm(x.lines[0].replace(/[\dIlo«°]*\d[\dIlo«°]*/g, ' ')).replace(/\b\p{L}\b/gu, '').replace(/\s+/g, ' ').trim();
+  const count = new Map<string, number>();
   let numbers = 0;
-  const whole = (x) => x.lines[0].trim();
+  const whole = (x: Group) => x.lines[0].trim();
   // (“Chapter 7”, and nothing else: a chapter, unless the very same stands over many pages)
-  const only = (x) => /^\p{L}+\.?\s+(?:\d{1,3}|[IVXLC]+)\W*$/u.test(whole(x)) && (CHAPTER.test(whole(x)) || PART.test(whole(x)));
-  const same = new Map();
+  const only = (x: Group) => /^\p{L}+\.?\s+(?:\d{1,3}|[IVXLC]+)\W*$/u.test(whole(x)) && (CHAPTER.test(whole(x)) || PART.test(whole(x)));
+  const same = new Map<string, number>();
   for (const x of groups) if (one(x)) same.set(whole(x), (same.get(whole(x)) || 0) + 1);
   // where a page ends, a sentence mostly doesn't: what stands between two parts of one is no heading
-  const alike = new Map();
+  const alike = new Map<string, number>();
   for (const x of groups) if (one(x) && /\d/.test(x.lines[0])) alike.set(key(x), (alike.get(key(x)) || 0) + 1);
-  const parts = groups.filter((x) => !(one(x) && (bare(x) || same.get(whole(x)) > 5 || (/\d/.test(x.lines[0]) && alike.get(key(x)) > 5))));
+  const parts = groups.filter((x) => !(one(x) && (bare(x) || same.get(whole(x))! > 5 || (/\d/.test(x.lines[0]) && alike.get(key(x))! > 5))));
   const at = new Map(parts.map((x, i) => [x, i]));
   // (sure: only where the next part goes on in small letters)
-  const cuts = (list, sure = false) => {
+  const cuts = (list: number[], sure = false) => {
     let n = 0;
     for (const i of list) {
       let [a, b] = [i - 1, i + 1];
@@ -481,18 +518,18 @@ function unpaged(groups) {
     }
     return n / Math.max(1, list.length);
   };
-  const where = (f) => groups.map((x, i) => (one(x) && f(x) ? i : -1)).filter((i) => i >= 0);
+  const where = (f: (x: Group) => boolean) => groups.map((x, i) => (one(x) && f(x) ? i : -1)).filter((i) => i >= 0);
   const bares = where(bare);
   const paging = cuts(bares) > 0.12; // (else they are the numbers of chapters, or of poems)
   // the same line again and again, in the middle of sentences, a page from each other: what stands over the pages
-  const line = [];
+  const line: number[] = [];
   groups.reduce((n, x, i) => ((line[i] = n), n + x.lines.length), 0);
-  const spaced = (list) => median(list.slice(1).map((i, k) => line[i] - line[list[k]])) > 14;
+  const spaced = (list: number[]) => median(list.slice(1).map((i, k) => line[i] - line[list[k]])) > 14;
   const over = new Set([...same].filter(([l, n]) => n > 5 && !l.startsWith(SPEAKS) && /\p{L}/u.test(l) && !/[!?;:,]$/.test(l) && cuts(where((x) => whole(x) === l), true) > 0.25 && spaced(where((x) => whole(x) === l))).map(([l]) => l));
   for (const x of groups) {
     if (!one(x)) continue;
     if (bare(x)) numbers++;
-    else if (/\d/.test(x.lines[0]) && !(only(x) && same.get(whole(x)) < 3) && (!(CHAPTER.test(x.lines[0].trim()) || PART.test(x.lines[0].trim())) || /[a-z]\s+\d{1,3}\W*$/i.test(x.lines[0]))) {
+    else if (/\d/.test(x.lines[0]) && !(only(x) && same.get(whole(x))! < 3) && (!(CHAPTER.test(x.lines[0].trim()) || PART.test(x.lines[0].trim())) || /[a-z]\s+\d{1,3}\W*$/i.test(x.lines[0]))) {
       const k = key(x);
       if (k.length > 2) count.set(k, (count.get(k) || 0) + 1);
     }
@@ -505,14 +542,14 @@ function unpaged(groups) {
   if (!paged && !few && !over.size) return { groups, paged: false };
   const often = new Set(heads.map(([k]) => k));
   // (“CHAP. I   THE MEDITERRANEAN AREA   19”: a head too, however often it comes)
-  const numbered = (x) => /^\W*\d{1,3}\s{1,}\p{Lu}{4,}|\p{Lu}{4,}[^\p{Ll}]*\s\d{1,3}\W*$/u.test(x.lines[0].trim());
-  const out = [];
+  const numbered = (x: Group) => /^\W*\d{1,3}\s{1,}\p{Lu}{4,}|\p{Lu}{4,}[^\p{Ll}]*\s\d{1,3}\W*$/u.test(x.lines[0].trim());
+  const out: Group[] = [];
   let cut = false;
-  const begun = new Set();
+  const begun = new Set<string>();
   for (const x of groups) {
     const chapter = one(x) && only(x) && !begun.has(whole(x));
     if (chapter) begun.add(whole(x));
-    if (one(x) && !chapter && ((bare(x) && (few || paging || !paged)) || over.has(whole(x)) || (paged && (numbered(x) || (often.has(key(x)) && (/\d/.test(x.lines[0]) || count.get(key(x)) > 7)))))) {
+    if (one(x) && !chapter && ((bare(x) && (few || paging || !paged)) || over.has(whole(x)) || (paged && (numbered(x) || (often.has(key(x)) && (/\d/.test(x.lines[0]) || count.get(key(x))! > 7)))))) {
       if (bare(x) && !paged && !few) {
         out.push(x);
         continue;
@@ -529,7 +566,7 @@ function unpaged(groups) {
 }
 
 /** Columns made with spaces, or with + and |: a table's rows. */
-function tableOf(lines) {
+function tableOf(lines: string[]): string[][] | null {
   if (lines.length < 3) return null;
   if (/^\s*[+|]/.test(lines[0])) {
     const rows = lines.filter((l) => /^\s*\|/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
@@ -548,20 +585,20 @@ function tableOf(lines) {
  * Returns { from, to (groups), heads: Map(group → level) } or null.
  */
 /** The page at the end of a line of a list (“Einleitung      1”), or 0. */
-const pageOf = (l) => {
+const pageOf = (l: string) => {
   const m = (l || '').trim().match(/^(.*\S)(?:\s{2,}|[ .·…]{3,}|(?<=[\p{L}.,)”"’'])\s)(?:p\. ?|S\. ?|Seite )?(\d{1,3})\.?$/u);
   return m && /\p{L}{2}/u.test(m[1]) && !/\b(?:p|pp|S|vol|No|Nr|Fig|I|II|III|IV|V|VI|VII|VIII|IX|X)\.?,?$/.test(m[1]) ? +m[2] : 0;
 };
-function contentsOf(groups, from) {
-  const short = (l) => l.trim().length < 100;
-  const name = (l) => norm(l.replace(/(?:[ .·…]{3,}|\s{2,})[\divxlc]+\s*$/i, '').replace(/^\s*[\divxlc]+\s{2,}/i, ''));
-  const alone = new Map(); // what stands in a group of its own → where
+function contentsOf(groups: Group[], from: number) {
+  const short = (l: string) => l.trim().length < 100;
+  const name = (l: string) => norm(l.replace(/(?:[ .·…]{3,}|\s{2,})[\divxlc]+\s*$/i, '').replace(/^\s*[\divxlc]+\s{2,}/i, ''));
+  const alone = new Map<string, number[]>(); // what stands in a group of its own → where
   groups.forEach((x, i) => {
     if (x.lines.length > 3) return;
     const k = norm(plain(x));
     if (k && k.length < 120) alone.set(k, [...(alone.get(k) || []), i]);
   });
-  const lists = [];
+  const lists: ContentsList[] = [];
   for (let i = from; i < Math.min(groups.length, from + 60) && lists.length < 3; i++) {
     const x = groups[i];
     const said = norm(x.lines[0].replace(/[\s.]+[\divxlc]+\s*$/i, ''));
@@ -571,11 +608,11 @@ function contentsOf(groups, from) {
     const plates = /^(?:list of |the )?(?:illustrations|plates|figures|maps)\b/.test(said) && x.lines[0].trim().length < 60;
     if (!marked && !again && !plates) continue;
     let e = i;
-    const names = [];
-    const seen = new Set();
+    const names: ContentsName[] = [];
+    const seen = new Set<string>();
     let pages = 0;
     let far = 0; // (the widest gap inside it)
-    const later = (y, e) => y.lines.filter((l) => (alone.get(norm(l)) || []).some((q) => q > e)).length > 0.4 * y.lines.length || (alone.get(norm(plain(y))) || []).some((q) => q > e);
+    const later = (y: Group, e: number) => y.lines.filter((l) => (alone.get(norm(l)) || []).some((q) => q > e)).length > 0.4 * y.lines.length || (alone.get(norm(plain(y))) || []).some((q) => q > e);
     for (; e < groups.length; e++) {
       const y = groups[e];
       const ls = e === i && (marked || plates) ? y.lines.slice(1) : y.lines;
@@ -595,7 +632,7 @@ function contentsOf(groups, from) {
       if (plates && e > i && !/\d\s*$/.test(joined) && ls.length < 3) break;
       if (BREAK.test(joined)) continue;
       // (a long entry goes on in a second line)
-      let prev = null;
+      let prev: ContentsName | null = null;
       for (const l of ls) {
         if (/\s[\divxlc]+\s*$/i.test(l)) pages++;
         const q = name(l);
@@ -604,7 +641,7 @@ function contentsOf(groups, from) {
           prev.k = norm(prev.k + ' ' + q);
           continue;
         }
-        prev = { k: q, t: l.trim(), inset: l.match(/^ */)[0].length };
+        prev = { k: q, t: l.trim(), inset: l.match(/^ */)![0].length };
         names.push(prev);
       }
       for (const q of names.slice(-ls.length)) seen.add(q.k);
@@ -619,7 +656,7 @@ function contentsOf(groups, from) {
     let e = i;
     let idle = 0;
     let end = i;
-    const at = [];
+    const at: number[] = [];
     for (; e < groups.length && idle < 4 && !lists.some((l) => e >= l.from && e < l.to); e++) {
       const ls = groups[e].lines;
       const own = ls.map(pageOf);
@@ -633,7 +670,7 @@ function contentsOf(groups, from) {
       i = Math.max(i, end - 1);
       continue;
     }
-    const names = groups.slice(i, end).flatMap((x) => x.lines).map((l) => ({ k: name(l), t: l.trim(), inset: l.match(/^ */)[0].length })).filter((n) => n.k);
+    const names = groups.slice(i, end).flatMap((x) => x.lines).map((l) => ({ k: name(l), t: l.trim(), inset: l.match(/^ */)![0].length })).filter((n) => n.k);
     const titled = i > from && /^(?:contents?|inhalt\w*|table des mati[eè]res|indice|índice|index|(?:list of )?(?:illustrations|plates|figures)|verzeichnis\w*|innehåll|indhold|inhoud|sisältö|sisällys|tartalom|treść|spis rzeczy|obsah)\b/.test(norm(plain(groups[i - 1])));
     // (a calendar, an index of verses: only what is called a list of pages, or names what comes later, is one)
     const known = names.filter((n) => (alone.get(n.k) || []).some((q) => q >= end)).length;
@@ -642,8 +679,8 @@ function contentsOf(groups, from) {
   }
   lists.sort((a, b) => a.from - b.from);
   if (!lists.length) return null;
-  const heads = new Map();
-  const least = (ns) => Math.min(...ns.map((n) => n.inset));
+  const heads = new Map<number, number>();
+  const least = (ns: ContentsName[]) => Math.min(...ns.map((n) => n.inset));
   for (const list of lists) {
     let at = list.to;
     const low = list.names.length ? least(list.names) : 0;
@@ -670,20 +707,20 @@ function contentsOf(groups, from) {
 }
 
 /** Words cut at a line's end go together again; “steam-/ship” keeps its hyphen if the text writes it so elsewhere. */
-function joiner(s, lang) {
-  const whole = new Map();
-  const both = new Set();
+function joiner(s: string, lang: string) {
+  const whole = new Map<string, number>();
+  const both = new Set<string>();
   for (const m of s.matchAll(/(?<![\p{L}\p{M}-])[\p{L}\p{M}]{2,}(?![\p{L}\p{M}-])/gu)) {
     const w = m[0].toLowerCase();
     whole.set(w, (whole.get(w) || 0) + 1);
   }
   for (const m of s.matchAll(/(?<=[\p{L}\p{M}])-(?=[\p{L}\p{M}])/gu)) {
-    const w = (s.slice(Math.max(0, m.index - 40), m.index).match(/[\p{L}\p{M}]+$/u) || [''])[0] + '-' + s.slice(m.index + 1, m.index + 41).match(/^[\p{L}\p{M}]+/u)[0];
+    const w = (s.slice(Math.max(0, m.index - 40), m.index).match(/[\p{L}\p{M}]+$/u) || [''])[0] + '-' + s.slice(m.index + 1, m.index + 41).match(/^[\p{L}\p{M}]+/u)![0];
     both.add(w.toLowerCase());
   }
   const de = /^de/.test(lang);
   const end = /([\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)*)-$/u;
-  const join = (a, b) => {
+  const join = (a: string, b: string) => {
     if (!/[-—–]$/.test(a)) return a + ' ' + b;
     const [x, y] = [a.slice(-90).match(end), b.slice(0, 90).match(/^[\p{L}\p{M}]+/u)];
     if (!x || !y || /--$/.test(a)) return /[-—–]$/.test(a) && !/\s[-—–]$/.test(a) ? a + b : a + ' ' + b;
@@ -699,8 +736,8 @@ function joiner(s, lang) {
     if (!de && l.length > 2 && r.length > 2 && (whole.get(l) || 0) > 1 && (whole.get(r) || 0) > 1) return a + b;
     return a.slice(0, -1) + b;
   };
-  return (lines, han) => {
-    const out = [];
+  return (lines: string[], han: boolean) => {
+    const out: string[] = [];
     let t = lines[0];
     for (const l of lines.slice(1)) {
       if (han) out.push(t), (t = l);
@@ -718,7 +755,7 @@ function joiner(s, lang) {
 }
 
 /** A file of Aozora Bunko, the Japanese library: how its words are read, 《…》, and its notes to the printer, ［＃…］. */
-function aozora(s, name, story) {
+function aozora(s: string, name: string, story: TxtStory): TxtStory {
   const [title, ...more] = s.trimStart().split('\n');
   story.title = title.trim();
   const at = more.findIndex((l) => /^-{20,}\s*$/.test(l));
@@ -739,9 +776,9 @@ function aozora(s, name, story) {
 }
 
 /** The story in a plain text. name: the file's, if the text doesn't say its title. */
-export function readTxt(raw, name = '') {
+export function readTxt(raw: string, name = ''): TxtStory {
   let s = raw.replace(/^\ufeff/, '').replace(/\r\n?|[\u2028\u2029\u0085]/g, '\n').replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/g, '').normalize('NFC');
-  const story = { title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), images: new Map(), others: [], rights: [] };
+  const story: TxtStory = { title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), images: new Map(), others: [], rights: [] };
   if (/^-{20,}\n【テキスト中に現れる記号について】/m.test(s.slice(0, 3000)) || /\n底本[：:]「[\s\S]{0,3000}青空文庫/.test(s.slice(-4000))) return aozora(s, name, story);
   s = gutenberg(s, story);
   // (a scan of the Internet Archive: its stamps, and the library's; the title stands before “BY …”)
@@ -751,19 +788,19 @@ export function readTxt(raw, name = '') {
     let first = s.slice(0, cut);
     // (what Google puts before every book it scanned)
     const google = first.match(/(?:This is a digital copy of a book|Google\s+This is a|Ceci est une copie num[ée]rique|Dies ist ein digitales Exemplar|Esta es una copia digital)[\s\S]{200,14000}?https?:\s*\/\s*\/\s*books\s*\.\s*google\s*\.\s*\w+\s*\/?\s*\S*/i);
-    if (google) first = first.slice(google.index + google[0].length);
+    if (google) first = first.slice(google.index! + google[0].length);
     const head = first.split('\n').filter((l) => !l.trim() || !STAMP.test(l.trim()));
     s = head.join('\n') + s.slice(cut);
     const own = head.map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 160);
     // The title stands on the half-title, on the title page and again and again over the pages: what is said most often
     // of the lines it begins with. Whoever stands after “by” wrote it.
-    const letters = (t) => t.toLowerCase().replace(/[^\p{L}]/gu, '');
+    const letters = (t: string) => t.toLowerCase().replace(/[^\p{L}]/gu, '');
     const flat = letters(s.slice(0, 900000));
-    const said = (t) => flat.split(t).length - 1;
+    const said = (t: string) => flat.split(t).length - 1;
     const HOUSE = /\d{4}|(?:limited|ltd|company|co|press|publish\w*|toronto|london|york|boston|chicago|street|avenue|illustrat\w*|copyright|reserved|edition|volume|vol|author|contents|preface|index|introduction|chapter|library|university|college|society|school)\W*$|^\W*(?:by|author of|with|to|the|and|of|in|printed|published|copyright)\W*$/i;
     const at = own.findIndex((l, i) => i > 0 && /^by\b/i.test(l) && l.length < 60 && !/^by (?:the same|permission|order)/i.test(l) && /^(?:(?:the )?(?:rev|hon|dr|prof|sir|mrs?|miss)\. ?)?\p{Lu}[\p{L} .,'’-]{3,50}$/iu.test(l.replace(/^by\s*/i, '') || own[i + 1] || ''));
-    let best = null;
-    const all = [];
+    let best: TitleCandidate | null = null;
+    const all: TitleCandidate[] = [];
     for (let i = 0; i < Math.min(own.length, at > 0 ? at : 70); i++) {
       for (let n = 1; n < 5 && i + n <= (at > 0 ? at : own.length); n++) {
         const l = own[i + n - 1];
@@ -807,15 +844,15 @@ export function readTxt(raw, name = '') {
     }
   }
   // ([=a], [~u], [oe]: letters there was no other way to type)
-  if (!/^\s{0,3}\[\^[^\]\s]+\]:/m.test(s) && (s.match(/\[[=~):^'`,."][a-zA-Z]\]/g) || []).length > 2) s = s.replace(/\[([=~):^'`,.])([a-zA-Z])\]/g, (m, a, l) => (l + { '=': '\u0304', '~': '\u0303', ')': '\u0306', ':': '\u0308', '^': '\u0302', "'": '\u0301', '`': '\u0300', ',': '\u0327', '.': '\u0307' }[a]).normalize('NFC'));
-  if ((s.match(/\[(?:oe|OE|ae|AE)\]/g) || []).length > 1) s = s.replace(/\[(oe|OE|ae|AE)\]/g, (m, a) => ({ oe: 'œ', OE: 'Œ', ae: 'æ', AE: 'Æ' })[a]);
+  if (!/^\s{0,3}\[\^[^\]\s]+\]:/m.test(s) && (s.match(/\[[=~):^'`,."][a-zA-Z]\]/g) || []).length > 2) s = s.replace(/\[([=~):^'`,.])([a-zA-Z])\]/g, (m: string, a: string, l: string) => (l + ({ '=': '\u0304', '~': '\u0303', ')': '\u0306', ':': '\u0308', '^': '\u0302', "'": '\u0301', '`': '\u0300', ',': '\u0327', '.': '\u0307' } as Record<string, string>)[a]).normalize('NFC'));
+  if ((s.match(/\[(?:oe|OE|ae|AE)\]/g) || []).length > 1) s = s.replace(/\[(oe|OE|ae|AE)\]/g, (m: string, a: 'oe' | 'OE' | 'ae' | 'AE') => ({ oe: 'œ', OE: 'Œ', ae: 'æ', AE: 'Æ' })[a]);
   // (“Title: …” at its head is no Markdown, but is said there too)
   if (isMarkdown(s, name)) return readMd(/^\s*title:/i.test(s) ? itself(s, story) : s, name, story);
   story.inVerse = /^format:?\s+verse\s*$/im.test(s.slice(0, 3000));
   story.entries = /^format:?\s+collection\s*$/im.test(s.slice(0, 3000));
   s = itself(s, story);
   // pictures that are not here; a chapter's name may stand in their brackets
-  s = s.replace(/^[ \t]*\[\s*(?:Illustration|Blank Page|Decoration|Picture|Frontispiece)\b((?:[^[\]]|\[[^[\]]*\]){0,1500})\]/gim, (m, t) => (t.split('\n').map((l) => l.replace(/[.\s]+$/, '').trim()).find((l) => CHAPTER.test(l) || PART.test(l)) || ''));
+  s = s.replace(/^[ \t]*\[\s*(?:Illustration|Blank Page|Decoration|Picture|Frontispiece)\b((?:[^[\]]|\[[^[\]]*\]){0,1500})\]/gim, (m: string, t: string) => (t.split('\n').map((l) => l.replace(/[.\s]+$/, '').trim()).find((l) => CHAPTER.test(l) || PART.test(l)) || ''));
   s = s.replace(/^[ \t]*\/\*(?: ?[A-Z]{3,})?|\*\/[ \t]*$/gm, '').replace(/\[ln_[^\]\n]{0,24}\]/g, ' | ').replace(/\[para\]/g, '').replace(/\[spk_[^\]\n]{0,40}\] ?(?=(\p{Lu}[\p{Lu}\p{M}]*[.·:] )?)/gu, (m, own) => (own ? '' : '— '));
   if (/&(?:lt|gt|amp);/.test(s) && !/<\/?(?:p|div|br|i|b)\b/i.test(s)) s = s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   {
@@ -854,7 +891,7 @@ export function readTxt(raw, name = '') {
   const usual = median(groups.slice(1).map((x) => x.gap).filter((x) => x > 0)) || 1;
 
   // how wide the typist's lines were, if there is prose in it
-  const own = (ls) => Math.max(...ls.map((l) => l.length));
+  const own = (ls: string[]) => Math.max(...ls.map((l) => l.length));
   const full = groups.map((x) => (x.lines.length > 4 && free(x.lines, own(x.lines) - 1) < 0.21 && own(x.lines) > 44 ? own(x.lines) : 0));
   const proses = full.filter(Boolean);
   let W = single ? 0 : proses.length > 1 || (proses.length && groups.length < 30) ? [...proses].sort((a, b) => a - b)[Math.floor(proses.length * 0.6)] : 0;
@@ -866,18 +903,18 @@ export function readTxt(raw, name = '') {
   }
   const wide = W || Math.max(40, [...groups.flatMap((x) => x.lines.map((l) => l.length))].sort((a, b) => a - b)[Math.floor(lines.filter((l) => l.trim()).length * 0.97)] || 70);
   // (and in this part of it: notes are often set wider than the text)
-  const near = (i) => {
+  const near = (i: number) => {
     if (!W) return 0;
     const l = [];
     for (let d = 1; d < 40 && l.length < 7; d++) for (const q of [i - d, i + d]) if (full[q]) l.push(full[q]);
     return l.length > 2 ? Math.min(W, median(l)) : W;
   };
   /** Lines ended on purpose? 1: yes, 0: no, ½: can't be told by themselves. */
-  const ended = (ls, i) => {
+  const ended = (ls: string[], i: number) => {
     if (ls.length < 2 || unspaced) return 0;
     if (ls.some((l, k) => k + 1 < ls.length && /\p{Ll}[-¬]$/u.test(l) && /^\s*\p{Ll}/u.test(ls[k + 1]))) return 0; // (a word cut in two)
     // (long verses that go on, set in, on a second line)
-    const insets = ls.map((l) => l.match(/^ */)[0].length);
+    const insets = ls.map((l) => l.match(/^ */)![0].length);
     const least = Math.min(...insets);
     const starts = ls.filter((l, k) => insets[k] < least + 2);
     if (insets[0] < least + 2 && starts.length > 1 && starts.length < ls.length && insets.every((q) => q < least + 2 || q > least + 2) && starts.every((l) => /^\s*[„“"‘'(\[_—-]*\p{Lu}/u.test(l)) && ls.every((l, k) => insets[k] < least + 2 || ls[k - 1].length > 0.72 * wide)) return 1;
@@ -894,14 +931,14 @@ export function readTxt(raw, name = '') {
     return caps >= 0.7 || free(ls, most - 1) >= 0.2 || most < 66 ? 1 : 0.5;
   };
 
-  const talks = marked ? (x) => x.lines[0].startsWith(SPEAKS) : null;
+  const talks = marked ? (x: Group) => x.lines[0].startsWith(SPEAKS) : null;
   const list = contentsOf(groups, 0);
-  const said = new Set(); // groups that are the list
+  const said = new Set<number>(); // groups that are the list
   if (list) for (const l of list.lists) for (let i = l.from; i < l.to; i++) said.add(i);
   const named = list && list.heads.size > 2 ? list.heads : null;
-  const isHead = (x, i) => {
+  const isHead = (x: Group, i: number): number => {
     if (said.has(i)) return 0;
-    if (named && named.has(i)) return named.get(i);
+    if (named && named.has(i)) return named.get(i)!;
     if (x.lines.length > 1 && x.lines.length < 5 && !story.han && x.lines.every((l) => l.trim().length < 76)) {
       const by = x.lines.map((l) => l.trim()).find((l) => (PART.test(l) && !sentence(l)) || CHAPTER.test(l) || ORDINAL.test(l));
       if (by && !(talks && talks(x))) return PART.test(by) ? 1 : 2;
@@ -941,7 +978,7 @@ export function readTxt(raw, name = '') {
   if (kinds.filter((k) => k === 3).length < 3 && !named) kinds.forEach((k, i) => k === 3 && (kinds[i] = 0));
 
   const i0 = frontOf(story, groups, kinds, said, single);
-  const poor = (x) => !/\p{L}{3}/u.test(x) || (x.match(/[^\p{L}\s.,’'—–-]/gu) || []).length > 0.12 * x.length || (x.match(/(?<!\p{L})\p{L}{1,2}(?!\p{L})/gu) || []).length > 0.4 * x.split(' ').length;
+  const poor = (x: string) => !/\p{L}{3}/u.test(x) || (x.match(/[^\p{L}\s.,’'—–-]/gu) || []).length > 0.12 * x.length || (x.match(/(?<!\p{L})\p{L}{1,2}(?!\p{L})/gu) || []).length > 0.4 * x.split(' ').length;
   if (!story.title || (paged && poor(story.title))) {
     // (a scan begins with whatever was on its first pages: the first words in capitals that are words)
     const big = paged && groups.slice(0, 70).map(plain).find((q) => q.length > 7 && q.length < 80 && capsShare(q) > 0.9 && !poor(q) && !/LIBRARY|UNIVERSITY|PRESS|PRINTE|COPYRIGHT|EDITION/.test(q));
@@ -949,10 +986,10 @@ export function readTxt(raw, name = '') {
   }
 
   // the old title page: short lines, one under the other, before anything is told; and what stands after the end
-  const plate = new Set();
-  const small = (i) => groups[i] && !said.has(i) && plain(groups[i]).length < 130 && !(named && named.has(i)) && !(talks && talks(groups[i]));
-  const tells = (i) => !!groups[i] && plain(groups[i]).length > 180;
-  const strong = (i) => kinds[i] && (CHAPTER.test(plain(groups[i])) || ORDINAL.test(plain(groups[i])) || [1, 2, 3, 4].some((q) => tells(i + q) || (groups[i + q] && groups[i + q].lines.length > 3)) && (SOLO.test(plain(groups[i])) || PART.test(plain(groups[i])) || NUMERAL.test(plain(groups[i]))));
+  const plate = new Set<number>();
+  const small = (i: number) => groups[i] && !said.has(i) && plain(groups[i]).length < 130 && !(named && named.has(i)) && !(talks && talks(groups[i]));
+  const tells = (i: number) => !!groups[i] && plain(groups[i]).length > 180;
+  const strong = (i: number) => kinds[i] && (CHAPTER.test(plain(groups[i])) || ORDINAL.test(plain(groups[i])) || [1, 2, 3, 4].some((q) => tells(i + q) || (groups[i + q] && groups[i + q].lines.length > 3)) && (SOLO.test(plain(groups[i])) || PART.test(plain(groups[i])) || NUMERAL.test(plain(groups[i]))));
   {
     let e = i0;
     while (e < Math.min(groups.length, i0 + 30) && (small(e) || said.has(e)) && !strong(e)) e++;
@@ -966,31 +1003,31 @@ export function readTxt(raw, name = '') {
   const { blocks } = story;
   const levels = [1, 2, 3].filter((q) => kinds.some((k, i) => k === q && i >= i0));
   const join = joiner(s, t.lang);
-  const say = (x) => inline(tidy(x, t.lang));
+  const say = (x: string) => inline(tidy(x, t.lang));
   // German: “Schul--und Hofmeister”, where “Schul” is no word by itself
-  let alone = null;
-  const lone = (w) => {
+  let alone: Set<string> | null = null;
+  const lone = (w: string) => {
     alone ||= new Set(s.replace(/\p{L}+\s*--?\s*(?:und|oder)/gu, ' ').match(/(?<![\p{L}-])\p{L}{3,}(?![\p{L}-])/gu) || []);
     return !alone.has(w);
   };
-  const texts = (x) => (/^de/.test(t.lang) && /-+ ?(?:und|oder) /.test(x) ? x.replace(/(\p{L}{3,})(?:--| - )(und|oder) (?=\p{L})/gu, (m, w, u) => (lone(w) ? `${w}- ${u} ` : m)) : x);
+  const texts = (x: string) => (/^de/.test(t.lang) && /-+ ?(?:und|oder) /.test(x) ? x.replace(/(\p{L}{3,})(?:--| - )(und|oder) (?=\p{L})/gu, (m, w, u) => (lone(w) ? `${w}- ${u} ` : m)) : x);
   let quiet = false;
-  let play = null; // (mostly verse?)
+  let play: boolean | null = null; // (mostly verse?)
   if (talks) {
     const many = groups.filter((x) => talks(x) && x.lines.length > 2);
     const total = many.reduce((n, x) => n + capitals(x.lines.slice(1), t.lang), 0);
     play = total > 3 * many.length ** 0.5 || (total > -many.length && many.filter((x) => ended(x.lines.slice(1), groups.indexOf(x)) === 1).length > 0.35 * many.length);
   }
   // (how far in speeches stand: what stands much further in goes on in another's line)
-  const usualIn = talks ? median(groups.flatMap((x, i) => (talks(x) ? (x.lines.length > 1 ? x.lines.slice(1) : (groups[i + 1] || { lines: [] }).lines).slice(0, 3) : []).map((l) => l.match(/^ */)[0].length))) || 0 : 0;
+  const usualIn = talks ? median(groups.flatMap((x, i) => (talks(x) ? (x.lines.length > 1 ? x.lines.slice(1) : (groups[i + 1] || { lines: [] }).lines).slice(0, 3) : []).map((l) => l.match(/^ */)![0].length))) || 0 : 0;
   let speaks = false; // (his name stood alone, what he says is in the next group)
-  const isVerse = groups.map((x, i) => (said.has(i) || kinds[i] || (talks && talks(x)) || /^\s*\[(?:\d{1,4}|[a-z*†‡]|Footnote[^\]]*)[\]:]/.test(x.lines[0]) ? 0 : null));
+  const isVerse: (number | null)[] = groups.map((x, i) => (said.has(i) || kinds[i] || (talks && talks(x)) || /^\s*\[(?:\d{1,4}|[a-z*†‡]|Footnote[^\]]*)[\]:]/.test(x.lines[0]) ? 0 : null));
   // (a poem's lines begin with capitals, whatever the line before them ends with: that says more than how long they are)
   const caps = groups.map((x, i) => (isVerse[i] === null ? capitals(x.lines, t.lang) : 0));
   // (in a book of prose two such lines are chance)
   const inProse = caps.filter((c) => c < -3).length > 4 * caps.filter((c) => c > 6).length;
   isVerse.forEach((v, i) => v === null && (isVerse[i] = caps[i] > (inProse ? 8 : 3.5) ? 1 : caps[i] < -3 ? 0 : ended(groups[i].lines, i)));
-  const beside = (i, by) => {
+  const beside = (i: number, by: number) => {
     for (let q = i + by, n = 0; groups[q] && n < 4; q += by, n++) if (Math.abs(caps[q]) > 3) return caps[q];
     return 0;
   };
@@ -1007,11 +1044,11 @@ export function readTxt(raw, name = '') {
   const surely = isVerse.map((v, i) => v === 1 && groups[i].lines.length > 1);
   isVerse.forEach((v, i) => v === 0.5 && (isVerse[i] = surely[i - 1] || surely[i + 1] ? 1 : 0));
   let counted = 0;
-  const verses = (ls, gap) => {
-    const least = talks ? Math.min(usualIn, ...ls.map((l) => l.match(/^ */)[0].length)) : Math.min(...ls.map((l) => l.match(/^ */)[0].length));
-    let before = null;
+  const verses = (ls: string[], gap: boolean | undefined) => {
+    const least = talks ? Math.min(usualIn, ...ls.map((l) => l.match(/^ */)![0].length)) : Math.min(...ls.map((l) => l.match(/^ */)![0].length));
+    let before: { inset: number; len: number; text: string; b: TxtBlock & { k: 'p' } } | null = null;
     ls.forEach((l, k) => {
-      const inset = l.match(/^ */)[0].length;
+      const inset = l.match(/^ */)![0].length;
       let cnt = l.match(/^(.*\S)\s{2,}(\d{1,5})$/);
       // (“have earn’d395”: the count from the margin, stuck to the line)
       const glued = !cnt && l.match(/^(.*[\p{L}\p{P}])(\d{1,4})$/u);
@@ -1025,7 +1062,7 @@ export function readTxt(raw, name = '') {
         before.len = l.length;
         return;
       }
-      const b = { k: 'p', cls: 'verse', in: Math.min(4, Math.round((inset - least) / (talks && inset - least > 11 ? 2 : 3))), gap: k === 0 && gap, runs: say(texts(text)), ...(cnt && { no: cnt[2] }) };
+      const b: TxtBlock & { k: 'p' } = { k: 'p', cls: 'verse', in: Math.min(4, Math.round((inset - least) / (talks && inset - least > 11 ? 2 : 3))), gap: k === 0 && gap, runs: say(texts(text)), ...(cnt && { no: cnt[2] }) };
       blocks.push(b);
       before = { inset, len: l.length, text, b };
     });
@@ -1042,12 +1079,12 @@ export function readTxt(raw, name = '') {
     }
     if (plate.has(i)) {
       // (as it stood, each line by itself)
-      const own = x.lines.reduce((a, l, k) => (k && /^\s*\p{Ll}/u.test(l) && x.lines[k - 1].length > 0.8 * wide ? (a[a.length - 1] += ' ' + l.trim()) : a.push(l.trim()), a), []);
+      const own = x.lines.reduce((a, l, k) => (k && /^\s*\p{Ll}/u.test(l) && x.lines[k - 1].length > 0.8 * wide ? (a[a.length - 1] += ' ' + l.trim()) : a.push(l.trim()), a), [] as string[]);
       own.forEach((l, k) => blocks.push({ k: 'p', align: 'center', gap: !k && blocks.length > 0, runs: say(l) }));
       continue;
     }
     if (kinds[i]) {
-      const joined = prev && prev.k === 'h' && !prev.speaker && (prev.lvl0 < kinds[i] || (prev.lvl0 === kinds[i] && !(prev.toc && named && named.has(i)) && !CHAPTER.test(one)) || NUMERAL.test(prev.one) || (CHAPTER.test(prev.one) && prev.one.length < 18));
+      const joined = prev && prev.k === 'h' && !prev.speaker && (prev.lvl0! < kinds[i] || (prev.lvl0 === kinds[i] && !(prev.toc && named && named.has(i)) && !CHAPTER.test(one)) || NUMERAL.test(prev.one!) || (CHAPTER.test(prev.one!) && prev.one!.length < 18));
       // “CHAPTER I. Down the Rabbit-Hole”: its number, and its name
       const m = x.lines.length > 1 && (CHAPTER.test(x.lines[0].trim()) || NUMERAL.test(x.lines[0].trim())) ? [x.lines[0].trim(), x.lines.slice(1).map((l) => l.trim()).join(' ')] : one.match(/^((?:CHAPTER|Chapter|KAPITEL|Kapitel|BOOK|Book|PART|Part) (?:[IVXLCDM]+|\d+))[.:—–-]+\s*(\S.+)$/)?.slice(1);
       const depth = levels.indexOf(kinds[i]);
@@ -1056,11 +1093,11 @@ export function readTxt(raw, name = '') {
       continue;
     }
     if (speaks || (talks && talks(x))) {
-      if (talks(x)) {
+      if (talks!(x)) {
         const [who, act] = x.lines[0].slice(1).split('\u0002');
         blocks.push({ k: 'h', speaker: 1, lvl: 1, open: false, runs: [...say(who.trim()), ...(act ? [{ t: '\u0002', s: 0 }, ...say(act)] : [])] });
         if ((speaks = x.lines.length === 1)) continue;
-        x = { ...x, lines: x.lines.slice(1), inset: Math.min(...x.lines.slice(1).map((l) => l.match(/^ */)[0].length)) };
+        x = { ...x, lines: x.lines.slice(1), inset: Math.min(...x.lines.slice(1).map((l) => l.match(/^ */)![0].length)) };
       } else speaks = false;
       const c = capitals(x.lines, t.lang);
       const v = x.lines.length === 1 ? play && x.lines[0].trim().length <= Math.max(longest, 0.6 * wide) : c > (play ? 2 : 6) || (c > -2 && (ended(x.lines, i) === 1 || (play && (c > 0 || ended(x.lines, i) > 0))));
@@ -1078,18 +1115,18 @@ export function readTxt(raw, name = '') {
     // a list, an item to a line
     const point = /^\s*(\d{1,3}[.)]|[-*•–])\s+(?=\S)/;
     if (x.lines.length > 1 && point.test(x.lines[0]) && x.lines.filter((l) => point.test(l)).length > 1) {
-      const items = [];
+      const items: string[][] = [];
       for (const l of x.lines) point.test(l) || !items.length ? items.push([l]) : items[items.length - 1].push(l);
-      const least = Math.min(...items.map((q) => q[0].match(/^ */)[0].length));
+      const least = Math.min(...items.map((q) => q[0].match(/^ */)![0].length));
       for (const q of items) {
-        const [, no] = q[0].match(point);
-        blocks.push({ k: 'p', cls: 'item', in: Math.min(3, Math.round((q[0].match(/^ */)[0].length - least) / 3)), runs: [{ t: /\d/.test(no) ? no.replace(')', '.') + ' ' : '— ', s: 0 }, ...say(texts(join([q[0].replace(point, ''), ...q.slice(1).map((l) => l.trim())], false)))] });
+        const [, no] = q[0].match(point)!;
+        blocks.push({ k: 'p', cls: 'item', in: Math.min(3, Math.round((q[0].match(/^ */)![0].length - least) / 3)), runs: [{ t: /\d/.test(no) ? no.replace(')', '.') + ' ' : '— ', s: 0 }, ...say(texts(join([q[0].replace(point, ''), ...q.slice(1).map((l) => l.trim())], false)))] });
       }
       continue;
     }
     const rows = !story.han && tableOf(x.lines);
     if (rows) {
-      const num = (c) => /^[\d.,%$€£+–-]*$/.test(c);
+      const num = (c: string) => /^[\d.,%$€£+–-]*$/.test(c);
       const head = rows[0].every((c) => !c || !num(c)) && rows.slice(1).some((r) => r.some((c) => c && num(c)));
       blocks.push({ k: 'table', rows: rows.map((r, n) => r.map((c) => ({ runs: c ? say(c) : [], head: head && !n }))) });
       continue;
@@ -1108,13 +1145,13 @@ export function readTxt(raw, name = '') {
   return done(story);
 }
 
-const nameOf = (name) => nice(name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim()) || 'Untitled';
+const nameOf = (name: string) => nice(name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim()) || 'Untitled';
 
 /** Its title and author, if it begins with them. Returns the group the text begins with. */
-function frontOf(story, groups, kinds, said, single) {
+function frontOf(story: TxtStory, groups: Group[], kinds: number[], said: Set<number>, single: boolean): number {
   let i0 = 0;
   const { told } = story;
-  const begins = (i) => PART.test(groups[i].lines[0].trim()) || CHAPTER.test(groups[i].lines[0].trim()) || SOLO.test(groups[i].lines[0].trim()) || NUMERAL.test(groups[i].lines[0].trim());
+  const begins = (i: number) => PART.test(groups[i].lines[0].trim()) || CHAPTER.test(groups[i].lines[0].trim()) || SOLO.test(groups[i].lines[0].trim()) || NUMERAL.test(groups[i].lines[0].trim());
   const list = [...said].sort((a, b) => a - b)[0];
   const firstHead = kinds.findIndex((k, i) => k && begins(i));
   const lim = list > 0 && list < 14 ? list : firstHead > 0 && firstHead < 9 ? firstHead : Math.min(3, groups.length);
@@ -1148,7 +1185,7 @@ function frontOf(story, groups, kinds, said, single) {
     else if (story.author && wo && (wo === norm(story.author) || norm(story.author).includes(wo))) i0 = i + 1;
     else if (/^(?:by|von|par)$/i.test(one)) i0 = i + 1;
     else if (/^\W*(?:\p{L}+\W+){0,3}(1[5-9]\d\d|20[0-2]\d)\W*$/u.test(one) && !/^\p{L}+,/u.test(one) && one.length < 34) {
-      story.year = story.year || +one.match(/(1[5-9]\d\d|20[0-2]\d)/)[1];
+      story.year = story.year || +one.match(/(1[5-9]\d\d|20[0-2]\d)/)![1];
       i0 = i + 1;
     } else if (!story.title && (firstHead > 0 || groups[i + 1]?.gap > 0) && (!/[.;,]$/.test(one) || (i === 0 && one.length < 50 && /^[^.;]+\.$/.test(one) && groups[1] && plain(groups[1]).length < 90)) && one.length < 100) {
       story.title = nice(one);
@@ -1162,7 +1199,7 @@ function frontOf(story, groups, kinds, said, single) {
 }
 
 /** Notes to their places, and which headings begin a page. */
-function done(story) {
+function done(story: TxtStory): TxtStory {
   noSmallPrint(story);
   gatherNotes(story);
   closeUp(story);
@@ -1173,22 +1210,22 @@ function done(story) {
   asPlay(story);
   counted(story.blocks);
   // (where “_” is the sign for letters set wide)
-  if (signs._ !== I) for (const b of [...story.blocks, ...[...story.notes.values()].flat()]) for (const r of b.runs || []) if (r.s & I && !(b.cls === 'stage')) r.s = (r.s & ~I) | signs._;
+  if (signs._ !== I) for (const b of [...story.blocks, ...[...story.notes.values()].flat()]) for (const r of b.runs || []) if (r.s! & I && !(b.cls === 'stage')) r.s = (r.s! & ~I) | (signs._ as number);
   signs = USUAL;
   return story;
 }
 /** Which headings begin a page: chapters of a page or more, not the numbers over short pieces. */
-export function open(story) {
+export function open(story: { blocks: OpenBlock[] }): void {
   const { blocks } = story;
-  const deep = Math.max(0, ...blocks.map((b) => (b.k === 'h' && b.open ? b.depth : 0)));
+  const deep = Math.max(0, ...blocks.map((b) => (b.k === 'h' && b.open ? b.depth! : 0)));
   const heads = blocks.map((b, i) => (b.k === 'h' && b.open ? i : -1)).filter((i) => i >= 0);
-  const size = (a, b) => blocks.slice(a, b).reduce((n, x) => n + (x.runs || []).reduce((m, r) => m + (r.t ? r.t.length : 0), 0), 0);
+  const size = (a: number, b: number) => blocks.slice(a, b).reduce((n, x) => n + (x.runs || []).reduce((m, r) => m + (r.t ? r.t.length : 0), 0), 0);
   const long = heads.map((h, k) => size(h, heads[k + 1] ?? blocks.length));
   // (a name over each part, that nobody called a chapter, must have more to stand over)
   const weak = heads.filter((h) => blocks[h].lvl0 === 3).length > heads.length / 2;
   if (heads.length > 6 && median(long) < (weak ? 6000 : 1500)) {
     for (const h of heads) {
-      if (blocks[h].depth < deep) continue;
+      if (blocks[h].depth! < deep) continue;
       blocks[h].open = false;
       blocks[h].lvl = 1;
       for (let k = h + 1; blocks[k] && blocks[k].join; k++) blocks[k].lvl = 1;
@@ -1197,7 +1234,7 @@ export function open(story) {
 }
 
 /** SHOUTED titles in ordinary letters. */
-export function nice(s) {
+export function nice(s: string): string {
   const t = s.replace(/_/g, '').replace(/\s+/g, ' ').replace(/(?<=\p{L}{2})[.,]$/u, '').trim();
   if (capsShare(t) < 0.9 || t.length < 5) return tidy(t);
   const small = /^(?:a|an|and|as|at|by|for|in|of|on|or|the|to|with|und|der|die|das|von|zu|et|de|du|la|le|les)$/;

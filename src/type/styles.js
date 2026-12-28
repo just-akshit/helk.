@@ -3,7 +3,7 @@
 // Beside them a cabinet of curiosities: how a page looked before there were books like ours. Each says for which texts it is
 // (`suits`), and `easy` is what it becomes when it should only be looked at like that, not deciphered.
 
-import { eraOf } from './era.js';
+import { eraOf } from './era.ts';
 
 const base = {
   page: [130, 204], // mm

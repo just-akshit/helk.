@@ -7,14 +7,14 @@
 // go on over the page if they are long.
 
 import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.js';
-import { grounds, frame } from './grounds.js';
-import { nice } from './txt.js';
-import { greekHead, greekNames } from './greeknames.js';
-import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.js';
+import { grounds, frame } from './grounds.ts';
+import { nice } from './txt.ts';
+import { greekHead, greekNames } from './greeknames.ts';
+import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
 import { breakLines, fill, FORCED, NEVER } from './lines.js';
 import { Pdf } from './pdf.js';
-import { RTL, goesRight, leftward } from './rtl.js';
-import { bar, ornament, rule } from './ornaments.js';
+import { RTL, goesRight, leftward } from './rtl.ts';
+import { bar, ornament, rule } from './ornaments.ts';
 
 const MM = 72 / 25.4;
 const HAN = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888][\udc00-\udfff]/;

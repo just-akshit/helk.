@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Isolated text cache checks</title>
+<pre id="results">Running</pre>
+<script type="module">
+import { checkTextstore } from './textstore.browser.ts';
+try {
+  const results = await checkTextstore();
+  document.querySelector('#results').textContent = JSON.stringify(results);
+  document.body.dataset.result = 'passed';
+} catch (error) {
+  document.querySelector('#results').textContent = String(error);
+  document.body.dataset.result = 'failed';
+}
+</script>

@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Helk RTL migration fixture</title>
+<h1>RTL shaping and logical text</h1>
+<pre id="result">Loading…</pre>
+<div id="samples"></div>
+<script type="module">
+import { seen, leftward } from '/src/type/rtl.ts';
+import * as baseline from './rtl-baseline.js';
+import { Case, openFace } from '/src/type/faces.js';
+const result = document.querySelector('#result');
+try {
+  const read = async name => {
+    const response = await fetch(`/assets/type/${name}.bin`);
+    if (!response.ok) throw new Error(`Font ${name}: ${response.status}`);
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  const [r, hebrew, arabic] = await Promise.all(['garamond-r', 'hebrew-r', 'arabic-r'].map(name => openFace(name, read)));
+  const type = new Case({ r, spare: [hebrew, arabic] });
+  type.fromRight = true;
+  const texts = ['', 'שלום abc 123,45!', 'שָׁלוֹם', 'سلام (abc) ١٢٣٫٤٥', 'بلا لَا می‌خواهم', 'אב «hello world!» גד'];
+  const check = (condition, message) => { if (!condition) throw new Error(message); };
+  const rows = texts.map(text => {
+    const units = seen(text);
+    check(JSON.stringify(units) === JSON.stringify(baseline.seen(text)), `Parity: ${text}`);
+    const shaped = type.shape(text, 0);
+    check(Number.isFinite(shaped.w) && shaped.runs.every(run => run.x.every(Number.isFinite)), `Coordinates: ${text}`);
+    check(shaped.runs.reduce((n, run) => n + run.t.join('').length, 0) === text.normalize('NFC').length, `Text length: ${text}`);
+    const p = document.createElement('p');
+    p.dir = 'rtl'; p.textContent = text || '(empty)';
+    document.querySelector('#samples').append(p);
+    return { text, units: units.length, width: shaped.w, glyphs: shaped.runs.reduce((n, run) => n + run.g.length, 0) };
+  });
+  const input = [{ text: 'אב', at: 0 }, { text: 'hello)', at: 3 }, { text: 'גד', at: 10 }];
+  const order = structuredClone(input);
+  const says = p => p.text;
+  const shape = (p, way) => { p.way = way; p.width = type.shape(p.text, 0, 0, way).w; };
+  const cut = (p, at) => [{ ...p, text: p.text.slice(0, at) }, { ...p, text: p.text.slice(at), at: p.at + at }];
+  leftward(order, says, shape, cut);
+  const expected = structuredClone(input);
+  baseline.leftward(expected, says, shape, cut);
+  check(JSON.stringify(order) === JSON.stringify(expected), 'Line ordering');
+  check(order.some(p => p.text === ')' && p.at === 8), 'Split offset');
+  result.textContent = JSON.stringify({ ok: true, rows, order }, null, 2);
+  result.dataset.status = 'passed';
+} catch (error) {
+  result.textContent = String(error.stack || error);
+  result.dataset.status = 'failed';
+}
+</script>

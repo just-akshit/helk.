@@ -1,8 +1,17 @@
 // Rules and ornaments, cut as shapes: a rule that swells in the middle, stars, a small device for the title page.
 
+export type OrnamentCommand = ['M' | 'L', number, number] | ['C', number, number, number, number, number, number] | ['Z'];
+
+export interface OrnamentPdf {
+  textEnd(): void;
+  textBegin(): void;
+  shape(commands: OrnamentCommand[]): void;
+  rect(x: number, y: number, w: number, h: number): void;
+}
+
 const K = 0.5523;
 
-export function rule(pdf, x, y, w, thick = 0.4) {
+export function rule(pdf: OrnamentPdf, x: number, y: number, w: number, thick = 0.4): void {
   // (a rule laid in type is never quite even)
   const t = thick / 2;
   pdf.textEnd();
@@ -11,48 +20,48 @@ export function rule(pdf, x, y, w, thick = 0.4) {
 }
 
 /** A heavy bar. */
-export function bar(pdf, x, y, w, h) {
+export function bar(pdf: OrnamentPdf, x: number, y: number, w: number, h: number): void {
   pdf.textEnd();
   pdf.rect(x, y, w, h);
   pdf.textBegin();
 }
 
-function swelled(pdf, cx, cy, w, h) {
+function swelled(pdf: OrnamentPdf, cx: number, cy: number, w: number, h: number): void {
   pdf.shape([['M', cx - w / 2, cy], ['C', cx - w * 0.2, cy - h * 0.12, cx - w * 0.12, cy - h / 2, cx, cy - h / 2], ['C', cx + w * 0.12, cy - h / 2, cx + w * 0.2, cy - h * 0.12, cx + w / 2, cy], ['C', cx + w * 0.2, cy + h * 0.12, cx + w * 0.12, cy + h / 2, cx, cy + h / 2], ['C', cx - w * 0.12, cy + h / 2, cx - w * 0.2, cy + h * 0.12, cx - w / 2, cy], ['Z']]);
 }
 
-function lozenge(pdf, cx, cy, w, h) {
+function lozenge(pdf: OrnamentPdf, cx: number, cy: number, w: number, h: number): void {
   pdf.shape([['M', cx - w / 2, cy], ['C', cx - w * 0.2, cy - h * 0.12, cx - w * 0.1, cy - h * 0.25, cx, cy - h / 2], ['C', cx + w * 0.1, cy - h * 0.25, cx + w * 0.2, cy - h * 0.12, cx + w / 2, cy], ['C', cx + w * 0.2, cy + h * 0.12, cx + w * 0.1, cy + h * 0.25, cx, cy + h / 2], ['C', cx - w * 0.1, cy + h * 0.25, cx - w * 0.2, cy + h * 0.12, cx - w / 2, cy], ['Z']]);
 }
 
-function star(pdf, cx, cy, r, points = 6, waist = 0.24, turn = -Math.PI / 2) {
-  const c = [];
+function star(pdf: OrnamentPdf, cx: number, cy: number, r: number, points = 6, waist = 0.24, turn = -Math.PI / 2): void {
+  const c: OrnamentCommand[] = [];
   for (let i = 0; i < points; i++) {
     const a = turn + (i * 2 * Math.PI) / points;
     const b = a + Math.PI / points;
-    const p = [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-    const q = [cx + r * waist * Math.cos(b), cy + r * waist * Math.sin(b)];
+    const p: [number, number] = [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    const q: [number, number] = [cx + r * waist * Math.cos(b), cy + r * waist * Math.sin(b)];
     c.push([i ? 'L' : 'M', ...p], ['L', ...q]);
   }
   c.push(['Z']);
   pdf.shape(c);
 }
 
-function dot(pdf, cx, cy, r) {
+function dot(pdf: OrnamentPdf, cx: number, cy: number, r: number): void {
   const k = r * K;
   pdf.shape([['M', cx + r, cy], ['C', cx + r, cy + k, cx + k, cy + r, cx, cy + r], ['C', cx - k, cy + r, cx - r, cy + k, cx - r, cy], ['C', cx - r, cy - k, cx - k, cy - r, cx, cy - r], ['C', cx + k, cy - r, cx + r, cy - k, cx + r, cy], ['Z']]);
 }
 
 /** A leaf from (x, y) along angle a. */
-function leaf(pdf, x, y, len, fat, a) {
+function leaf(pdf: OrnamentPdf, x: number, y: number, len: number, fat: number, a: number): void {
   const co = Math.cos(a);
   const si = Math.sin(a);
-  const p = (u, v) => [x + u * co - v * si, y + u * si + v * co];
+  const p = (u: number, v: number): [number, number] => [x + u * co - v * si, y + u * si + v * co];
   pdf.shape([['M', ...p(0, 0)], ['C', ...p(len * 0.25, -fat), ...p(len * 0.7, -fat * 0.8), ...p(len, 0)], ['C', ...p(len * 0.62, fat * 0.16), ...p(len * 0.3, fat * 0.5), ...p(0, 0)], ['Z']]);
 }
 
 /** kind: 'stars' | 'star' | 'swelled' | 'short' | 'lozenge' | 'fleuron' | 'palmette', in the middle of (x, y); s: the size of the type */
-export function ornament(pdf, kind, x, y, s) {
+export function ornament(pdf: OrnamentPdf, kind: string | null | undefined, x: number, y: number, s: number): void {
   if (!kind || kind === 'none') return;
   pdf.textEnd();
   if (kind === 'stars') for (const d of [-1.7, 0, 1.7]) star(pdf, x + d * s, y, 0.27 * s);
@@ -65,7 +74,7 @@ export function ornament(pdf, kind, x, y, s) {
     swelled(pdf, x + 2.1 * s, y, 3 * s, 0.09 * s);
   } else if (kind === 'fleuron') {
     for (const m of [-1, 1]) {
-      const at = (a) => (m > 0 ? a : Math.PI - a);
+      const at = (a: number) => (m > 0 ? a : Math.PI - a);
       leaf(pdf, x + m * 0.1 * s, y, 1.05 * s, m * 0.34 * s, at(-0.42));
       leaf(pdf, x + m * 0.1 * s, y, 0.85 * s, m * 0.26 * s, at(0.42));
       leaf(pdf, x + m * 0.55 * s, y - 0.02 * s, 1.3 * s, m * 0.2 * s, at(-0.04));

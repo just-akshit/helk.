@@ -14,10 +14,10 @@ import { seedOf } from './years.js';
 import { coverPicture, printedTexture } from './textures.js';
 import { coverArt, spineArt } from './stamping.js';
 import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.js';
-import { fromOf, leavesOf } from './leaves.js';
+import { fromOf, leavesOf } from './leaves.ts';
 import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.js';
 
-import { clamp, smoothDamp, smoothstep } from './anim.js';
+import { clamp, smoothDamp, smoothstep } from './anim.ts';
 import * as store from './store.js';
 
 export const SHELF_Z = -36; // spine plane

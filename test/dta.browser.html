@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DTA synthetic parser integration</title>
+<pre id="result">Running synthetic cases</pre>
+<script type="module">
+import { readDta } from '/src/type/dta.ts';
+import { readTei } from '/src/type/tei.js';
+import { parse } from '/src/type/markup.ts';
+import { readDta as baseline } from './fixtures/dta-original.js';
+import { dtaCases } from './fixtures/dta-cases.ts';
+const fresh = () => ({ title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), rights: [], others: [] });
+const serial = x => JSON.stringify(x, (_, v) => v instanceof Map ? [...v] : typeof v === 'function' ? v('2') : v);
+try {
+  for (const [label, xml] of dtaCases) {
+    if (serial(readDta(parse(xml), fresh(), 'Synthetic Volume.xml')) !== serial(baseline(parse(xml), fresh(), 'Synthetic Volume.xml'))) throw Error(label);
+  }
+  const story = readTei('<TEI><!-- basisformat --><text><body><pb n="2"/><p>unter-<lb/>schieden<note>*) Synthetic note</note></p></body></text></TEI>', 'synthetic.xml');
+  const p = story.blocks.find(b => b.k === 'p');
+  if (!p || p.runs.filter(r => !r.sec).map(r => r.t || '').join('') !== 'unterschieden' || !story.notes.size) throw Error('TEI integration');
+  window.dtaResult = { pass: true, differentialCases: dtaCases.length, integration: { blocks: story.blocks.length, notes: story.notes.size, page: p.runs[0].t } };
+} catch (error) {
+  window.dtaResult = { pass: false, error: String(error) };
+}
+document.querySelector('#result').textContent = JSON.stringify(window.dtaResult, null, 2);
+</script>

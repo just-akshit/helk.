@@ -3,7 +3,7 @@
 // turns. Closer than that (zoomed in), a page you turn to is read from its top. Mixed into Reader (reader.js).
 import * as THREE from 'three';
 import { NR } from './airleaf.js';
-import { clamp, lerp } from './anim.js';
+import { clamp, lerp } from './anim.ts';
 import { NARC, STATIONS } from './block.js';
 import { FLAG } from './markers.js';
 import { DEG } from './reader-common.js';

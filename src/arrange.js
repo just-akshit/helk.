@@ -14,7 +14,7 @@ import { enqueueOutbox } from './store.js';
 // (names and order in localStorage; each book carries its shelf's id and name, so a book always finds its
 // shelf again).
 
-import { readTo } from './leaves.js';
+import { readTo } from './leaves.ts';
 import { hexToRgb } from './textures.js';
 
 export const GROUPS = [

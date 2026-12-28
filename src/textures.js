@@ -2,7 +2,7 @@
 // while the real one is drawn. (Lettering and ornament: stamping.js. Paper: papermaps.js. Cloth and leather: binding.js.)
 
 import * as THREE from 'three';
-import { hash01, rng, clamp } from './anim.js';
+import { hash01, rng, clamp } from './anim.ts';
 import { defaultBinding } from './binding.js';
 
 export const FONTS = {

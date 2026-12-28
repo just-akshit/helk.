@@ -1,7 +1,7 @@
 // What a book needs before it can be set: its faces, the packs of Chinese type its signs are in, where its words may be cut.
 
 import { Case, isHan, LATIN, openFace } from './faces.js';
-import { hyphensFor } from './hyphen.js';
+import { hyphensFor } from './hyphen.ts';
 
 /** Every sign the book has (code points). */
 export function signsOf(story) {

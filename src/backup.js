@@ -2,12 +2,12 @@
 // be opened without Folio, too), the texts and EPUBs books were made from here, and library.json with everything Folio knows about them: titles, covers, shelves, where
 // you were, bookmarks, all you marked and wrote, and the settings. Bringing one back never takes anything away.
 import { loadShelves, saveShelves } from './arrange.js';
-import { fromOf, relay } from './leaves.js';
-import { turnAround } from './turned.js';
+import { fromOf, relay } from './leaves.ts';
+import { turnAround } from './turned.ts';
 import { openPdf } from './pdfdoc.js';
 import * as store from './store.js';
 import { carry, setAlike } from './textbook.js';
-import { unzip, zip } from './zip.js';
+import { unzip, zip } from './zip.ts';
 
 const VERSION = 1;
 const NOT_KEPT = /^folio\.(hint\.|test)/;

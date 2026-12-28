@@ -1,10 +1,16 @@
 // Where a word may be broken at the end of a line: Liang's way, with the patterns TeX uses (assets/type/hyph-*.txt; their
 // makers and licences stand in LICENSES.txt there).
 
-const sets = new Map();
+const sets = new Map<string, Promise<Hyphens | null>>();
 
 export class Hyphens {
-  constructor(text, left, right) {
+  declare map: Map<string, Uint8Array>;
+  declare most: number;
+  declare left: number;
+  declare right: number;
+  declare known: Map<string, number[]>;
+
+  constructor(text: string, left: number, right: number) {
     this.map = new Map();
     this.most = 0;
     this.left = left;
@@ -25,7 +31,7 @@ export class Hyphens {
   }
 
   /** The places a word may be broken at (a letter count each). */
-  points(word) {
+  points(word: string): number[] {
     if (word.length < this.left + this.right) return NONE;
     let out = this.known.get(word);
     if (out) return out;
@@ -43,17 +49,17 @@ export class Hyphens {
     return out;
   }
 }
-const NONE = [];
+const NONE: number[] = [];
 
 // how much of a word must stand on either side
-const LEAST = { en: [2, 3], 'en-gb': [2, 3], de: [2, 2], 'de-1901': [2, 2], la: [2, 2], fr: [2, 3], it: [2, 2], grc: [2, 2], el: [2, 2], es: [2, 2], pt: [2, 3], nl: [2, 2], pl: [2, 2], sv: [2, 2], da: [2, 2], nb: [2, 2] };
-const SAME = { no: 'nb', nn: 'nb' }; // (one table for both kinds of Norwegian)
+const LEAST: Record<string, [number, number]> = { en: [2, 3], 'en-gb': [2, 3], de: [2, 2], 'de-1901': [2, 2], la: [2, 2], fr: [2, 3], it: [2, 2], grc: [2, 2], el: [2, 2], es: [2, 2], pt: [2, 3], nl: [2, 2], pl: [2, 2], sv: [2, 2], da: [2, 2], nb: [2, 2] };
+const SAME: Record<string, string> = { no: 'nb', nn: 'nb' }; // (one table for both kinds of Norwegian)
 
 /** The patterns for a language ('en', 'de', 'grc' …), or null. `read(name)` gives the file's text. */
-export function hyphensFor(lang, read) {
+export function hyphensFor(lang: string, read: (name: string) => Promise<string>): Promise<Hyphens | null> {
   // (“pt-BR” as “pt”)
-  if (!LEAST[lang]) lang = [lang, String(lang).split('-')[0]].map((l) => SAME[l] || l).find((l) => LEAST[l]);
+  if (!LEAST[lang]) lang = [lang, String(lang).split('-')[0]].map((l) => SAME[l] || l).find((l) => LEAST[l])!;
   if (!LEAST[lang]) return Promise.resolve(null);
   if (!sets.has(lang)) sets.set(lang, read(lang).then((t) => new Hyphens(t, ...LEAST[lang])).catch(() => (sets.delete(lang), null)));
-  return sets.get(lang);
+  return sets.get(lang)!;
 }

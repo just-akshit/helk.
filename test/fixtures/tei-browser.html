@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>TEI synthetic integration</title><body><h1>TEI synthetic integration</h1><pre id="result">Running</pre><script type="module">
+import { readTei, fromLibrary, libraryOf } from '../../src/type/tei.ts';
+import * as baseline from './tei-baseline.js';
+import { parse } from '../../src/type/markup.ts';
+import { teiCases, libraryCases } from './tei-cases.ts';
+const snapshot = s => JSON.stringify({...s, notes:[...s.notes], images:[...s.images], forms:s.forms && [...s.forms].map(([k,v])=>[k,[...v]]), kinds:s.kinds && [...s.kinds], bookName:s.bookName && ['1','2','pr.'].map(n=>s.bookName(n))});
+try {
+  let passed = 0;
+  for(const [label,xml] of teiCases) {
+    if(snapshot(readTei(xml,'synthetic.xml')) !== snapshot(baseline.readTei(xml,'synthetic.xml'))) throw new Error(label);
+    passed++;
+  }
+  for(const [label,d] of libraryCases) {
+    if(snapshot(fromLibrary(structuredClone(d))) !== snapshot(baseline.fromLibrary(structuredClone(d)))) throw new Error(label);
+    passed++;
+  }
+  const docs = [{href:'garde.xhtml',body:parse('<p>The Greek Library</p><h1>Synthetic</h1>')},{href:'body.xhtml',body:parse('<h2>Book 1</h2><p>Test paragraph.</p>')}];
+  const d = libraryOf(docs);
+  if(!d || snapshot(fromLibrary(d)) !== snapshot(baseline.fromLibrary(baseline.libraryOf(docs)))) throw new Error('EPUB extraction');
+  document.querySelector('#result').textContent = JSON.stringify({passed:passed+1, failed:0, source:'real TEI parser and Greek Library extraction', personalData:false});
+  document.documentElement.dataset.status = 'passed';
+} catch(e) { document.querySelector('#result').textContent=String(e.stack || e); document.documentElement.dataset.status='failed'; }
+</script></body></html>
