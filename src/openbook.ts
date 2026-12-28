@@ -13,9 +13,11 @@ import * as THREE from 'three';
 import { BlockShape, NARC, NLAY, STATIONS } from './block.ts';
 import type { BlockDims, BlockTop } from './block.ts';
 import { SpineMesh, boardGeometry } from './book3d.ts';
+import type { BookDims } from './book3d.ts';
 import { Bulk, LightField, cone, daylight, lightPoints } from './lightfield.ts';
+import type { LightRig } from './lightfield.ts';
 import { LeafLight, LeafShade, Rest } from './airleaf.ts';
-import type { GlowColors, LeafSheet, LightRig } from './airleaf.ts';
+import type { GlowColors, LeafSheet } from './airleaf.ts';
 import { lightUniforms } from './bookmats.ts';
 import type { OpenBookMaterials } from './bookmats.ts';
 import { clamp, lerp, smoothstep } from './anim.ts';
@@ -42,13 +44,8 @@ export interface PieceSample {
   all: Uint16Array;
 }
 
-export interface OpenBookDims extends BlockDims {
-  ov: number;
-  bt: number;
-  jb: number;
-  Wc: number;
-  Hc: number;
-  leaves: number;
+export interface OpenBookDims extends BookDims {
+  dive?: number;
 }
 
 export interface OpenBookArt {
@@ -67,13 +64,6 @@ interface SpineCase {
 
 interface DisposableMesh extends THREE.Object3D {
   geometry?: THREE.BufferGeometry;
-}
-
-interface RigPointWithCone {
-  pos: number[];
-  power: number;
-  group?: number;
-  cone?: unknown;
 }
 
 const NS = NARC + 1;
@@ -175,7 +165,7 @@ export class Piece {
       }
   }
 
-  *light(bulk: unknown, rig: LightRig, glow: GlowColors): Generator<void, void, unknown> {
+  *light(bulk: Bulk, rig: LightRig, glow: GlowColors): Generator<void, void, unknown> {
     const { s } = this;
     for (let i = 0; i < s.all.length; i += 24) {
       lightPoints(bulk, rig, s.P, s.N, s.all, i, Math.min(s.all.length, i + 24), s.E, s.F, glow, this.lift);
@@ -484,7 +474,7 @@ export class OpenBook {
     for (let i = 0; i < s.all.length; i++) {
       const o = i * 3;
       const f = [0, 0];
-      for (const l of rig.points as RigPointWithCone[]) {
+      for (const l of rig.points) {
         const x = l.pos[0] - s.P[o];
         const y = l.pos[1] - s.P[o + 1];
         const z = l.pos[2] - s.P[o + 2];

@@ -1,7 +1,7 @@
 // A book has been set anew (textbook.ts): its marks go along. What was highlighted along the lines lies on the same words
 // again, wherever they are now; what was written by hand keeps its shape and stands beside the line it stood beside.
 
-import { MARKER_COLORS, TOOL_KIND } from './ink.js';
+import { MARKER_COLORS, TOOL_KIND } from './ink.ts';
 import { boxes, readPage } from './text.ts';
 import { alongLine, markHigh } from './words.ts';
 

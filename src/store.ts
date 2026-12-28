@@ -12,18 +12,19 @@
 
 import { drop } from './pagestore.ts';
 import { drop as dropText } from './textstore.ts';
+import type { BookMeta, Note } from './types.ts';
 
 export type SyncOutboxKind = 'book' | 'shelf' | 'progress' | 'bookmark' | 'note' | 'mark' | 'pref';
 
 export interface StoreBook {
   id: string;
-  spread?: number;
+  spread?: number | null;
   openedAt?: number;
-  side?: number;
+  side?: number | null;
   back?: unknown;
   near?: unknown;
-  bookmarks?: unknown[];
-  flagNames?: Record<string | number, string>;
+  bookmarks?: unknown[] | null;
+  flagNames?: Record<string | number, string> | null;
   gone?: number | boolean | null;
   progressUpdatedAt?: number;
   progressDeviceId?: string;
@@ -32,6 +33,9 @@ export interface StoreBook {
   updatedAt?: number;
   deviceId?: string;
 }
+
+/** A book as it is stored: every metadata field is present (the library writes full metas). */
+export type StoredBook = BookMeta & Record<string, unknown>;
 
 export interface BookWriteOptions {
   fromSync?: boolean;
@@ -74,23 +78,18 @@ export interface MarkRow {
   deviceId?: string;
 }
 
-export interface NoteRow {
-  id: string;
-  bookId: string;
-  body?: string;
-  deleted?: boolean;
-  updatedAt?: number;
-  [key: string]: unknown;
-}
+export type NoteRow = Note;
 
 export interface OutboxEntry {
   seq?: number;
-  kind: SyncOutboxKind | string;
+  kind: SyncOutboxKind;
   id: string;
   payload: unknown;
   deleted: boolean;
   updatedAt: number;
 }
+
+export type StoredOutboxEntry = OutboxEntry & { seq: number };
 
 const DB_NAME = 'folio-library';
 const DB_VERSION = 2;
@@ -168,13 +167,13 @@ export async function persist(): Promise<boolean> {
   return false;
 }
 
-const allBooks = (): Promise<StoreBook[]> =>
-  tx(['books'], 'readonly', (t) => reqP<StoreBook[]>(t.objectStore('books').getAll()));
+const allBooks = (): Promise<StoredBook[]> =>
+  tx(['books'], 'readonly', (t) => reqP<StoredBook[]>(t.objectStore('books').getAll()));
 
-export const listBooks = (): Promise<StoreBook[]> => allBooks().then((all) => all.filter((m) => !m.gone));
+export const listBooks = (): Promise<StoredBook[]> => allBooks().then((all) => all.filter((m) => !m.gone));
 
 /** Books that were removed (meta.gone: when), and are kept for as long as that can be taken back. */
-export const goneBooks = (): Promise<StoreBook[]> => allBooks().then((all) => all.filter((m) => m.gone));
+export const goneBooks = (): Promise<StoredBook[]> => allBooks().then((all) => all.filter((m) => m.gone));
 
 // (`commit`: written even if the app is closed the next moment)
 const commit = (t: IDBTransaction): void => {
@@ -216,8 +215,8 @@ const bookSyncPayload = (book: StoreBook): Omit<
   return meta;
 };
 
-export function getBook(id: string): Promise<StoreBook | undefined> {
-  return tx(['books'], 'readonly', (t) => reqP<StoreBook | undefined>(t.objectStore('books').get(id)));
+export function getBook(id: string): Promise<StoredBook | undefined> {
+  return tx(['books'], 'readonly', (t) => reqP<StoredBook | undefined>(t.objectStore('books').get(id)));
 }
 
 export function putBook(book: StoreBook, opts: BookWriteOptions = {}): Promise<void> {
@@ -578,8 +577,8 @@ export function enqueueOutbox(entry: OutboxEntry): Promise<void> {
   });
 }
 
-export async function getOutbox(): Promise<OutboxEntry[]> {
-  return tx(['outbox'], 'readonly', (t) => reqP<OutboxEntry[]>(t.objectStore('outbox').getAll()));
+export async function getOutbox(): Promise<StoredOutboxEntry[]> {
+  return tx(['outbox'], 'readonly', (t) => reqP<StoredOutboxEntry[]>(t.objectStore('outbox').getAll()));
 }
 
 export function clearOutbox(seqs: IDBValidKey[]): Promise<void> {

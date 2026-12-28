@@ -2,8 +2,8 @@
 
 import * as THREE from 'three';
 import { sha256Hex } from './sync.ts';
-import { Shelf, SHELF_Z } from './shelf.js';
-import { Reader } from './reader.js';
+import { Shelf, SHELF_Z, type LiftEndResult, type PaperResultLike, type ShelfBookLook, type ShelfBookMeta, type ShelfEntry, type ShelfLayout, type ShelfRow } from './shelf.ts';
+import { Reader, type ReaderAppHost, type ReaderBookMeta } from './reader.ts';
 import { Lighting } from './lighting.ts';
 import { Palette, WALLS } from './palette.ts';
 import { Stage } from './stage.ts';
@@ -16,25 +16,26 @@ import { UI } from './ui.ts';
 import { Loupe } from './loupe.ts';
 import * as store from './store.ts';
 import { makeBackup, openBackup, restoreBackup } from './backup.ts';
-import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.ts';
+import { importFiles, exportAnnotated, folderShelves, filesFromDrop, type ImportAbout, type ImportResult, type LibraryBookMeta } from './library.ts';
 import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
-import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.ts';
+import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V, type PdfDocument } from './pdfdoc.ts';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
-import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.ts';
+import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween, type ArrangeBook } from './arrange.ts';
+import type { Shelf as ShelfDef } from './types.ts';
 import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.ts';
 import { PaperMaps } from './papermaps.ts';
 import { resetBook } from './textbook.ts';
-import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.ts';
-import { clamp, lerp } from './anim.ts';
+import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough, type PaperSettings } from './paper.ts';
+import type { Flag, FlagBox } from './markers.ts';
 
 const DEG = Math.PI / 180;
 const FOV = 18;
 
 /** Two colours the same but for rounding? */
-const near = (a, b) => hexToRgb(a).every((v, i) => Math.abs(v - hexToRgb(b)[i]) <= 8);
+const near = (a: string, b: string): boolean => hexToRgb(a).every((v: number, i: number) => Math.abs(v - hexToRgb(b)[i]) <= 8);
 
-function pref(key, fallback) {
+function pref(key: string, fallback: string): string {
   try {
     const v = localStorage.getItem('folio.' + key);
     return v ?? fallback;
@@ -42,7 +43,7 @@ function pref(key, fallback) {
     return fallback;
   }
 }
-function setPref(key, value) {
+function setPref(key: string, value: string): void {
   try {
     localStorage.setItem('folio.' + key, value);
   } catch {}
@@ -53,21 +54,21 @@ function setPref(key, value) {
  * whole visit, and the browser quietly draws with Georgia or the system mono instead. Load any such face again
  * from its own @font-face rule before the first spine or title is drawn.
  */
-async function retryFailedFonts() {
+async function retryFailedFonts(): Promise<void> {
   const failed = [...document.fonts].filter((f) => f.status === 'error');
   if (!failed.length) return;
-  const rules = [];
+  const rules: CSSFontFaceRule[] = [];
   for (const sheet of document.styleSheets) {
-    let list;
+    let list: CSSRuleList;
     try {
       list = sheet.cssRules;
     } catch {
       continue;
     }
-    for (const r of list) if (r.type === CSSRule.FONT_FACE_RULE) rules.push(r);
+    for (const r of list) if (r.type === CSSRule.FONT_FACE_RULE) rules.push(r as CSSFontFaceRule);
   }
-  const norm = (v) => String(v || '').replace(/['"]/g, '').trim().toLowerCase();
-  const jobs = [];
+  const norm = (v: string | null | undefined) => String(v || '').replace(/['"]/g, '').trim().toLowerCase();
+  const jobs: Promise<void>[] = [];
   for (const f of failed) {
     for (const r of rules) {
       const st = r.style;
@@ -76,11 +77,11 @@ async function retryFailedFonts() {
       if (norm(st.getPropertyValue('font-style') || 'normal') !== norm(f.style)) continue;
       const m = /url\((['"]?)(.*?)\1\)/.exec(st.getPropertyValue('src'));
       if (!m) continue;
-      const url = new URL(m[2], r.parentStyleSheet.href || location.href).href;
+      const url = new URL(m[2], r.parentStyleSheet?.href || location.href).href;
       const range = st.getPropertyValue('unicode-range');
       const face = new FontFace(f.family, `url(${url})`, { weight: f.weight, style: f.style, ...(range ? { unicodeRange: range } : {}) });
       document.fonts.add(face);
-      jobs.push(face.load().catch(() => {}));
+      jobs.push(face.load().then(() => {}, () => {}));
     }
   }
   await Promise.all(jobs);
@@ -89,9 +90,227 @@ async function retryFailedFonts() {
 // with these you read on, or look closer: they don't call the bars over the text
 const READING_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'PageUp', 'PageDown', '+', '=', '-', '0', 'Control', 'Shift', 'Alt', 'AltGraph', 'Meta', 'CapsLock']);
 
+interface AppBookMeta extends ReaderBookMeta {
+  title: string;
+  addedAt: number;
+  look: ShelfBookLook;
+  toneV?: number;
+  coverV?: number;
+  gone?: number;
+  turns?: number;
+  handled?: string;
+  paper?: Partial<PaperSettings>;
+  text?: { sheet?: Partial<PaperSettings> };
+}
+
+interface PendingAction {
+  id?: string;
+  page?: number;
+  at?: number | null;
+  remove?: AppBookMeta;
+  removeMany?: AppBookMeta[];
+}
+
+interface PeekState {
+  entry: ShelfEntry;
+  flag: Flag;
+  where: 'shelf' | 'reader';
+}
+
+interface ShelfPointerState {
+  id: number;
+  x0: number;
+  y0: number;
+  t0: number;
+  moved: boolean;
+  lx: number;
+  ly: number;
+  lt: number;
+  vx: number;
+  vy: number;
+  type: string;
+  axis: 'x' | 'y' | null;
+  lift: boolean;
+}
+
+interface LensPointerState {
+  id: number;
+  x0: number;
+  y0: number;
+  t0: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+interface ImportTally {
+  added: number;
+  skipped: number;
+  failed: string[];
+  said: string[];
+}
+
+interface StageLike {
+  mesh: THREE.Object3D;
+  stale: boolean;
+  strength: number;
+  rushing?: boolean;
+  uniforms: { under: { value: unknown } };
+  lay(boxes: unknown[]): void;
+  stand(opts: { rows: number[]; sweep: boolean; back: number; front: number; mirror: number; ledge: number }): void;
+  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void;
+}
+
+interface SharedResources {
+  paper: PaperMaps;
+  edges: THREE.Texture;
+}
+
+interface AppUI extends Record<string, unknown> {
+  panelMode?: unknown;
+  chromeHidden?: boolean;
+  setSortLabel(label: string): void;
+  setTheme(theme: string): void;
+  setCount(n: number): void;
+  syncLight(lighting: Lighting): void;
+  placePop(): void;
+  showFlagTip(flag: Flag, onClick: () => void): void;
+  hideFlagTip(): void;
+  placeFlagTip(box: FlagBox): void;
+  closePanel(): void;
+  closePopovers(): boolean;
+  setShelfName?: (name: string | null) => void;
+  removed(metas: AppBookMeta[], onUndo: () => void): void;
+  toast(msg: string, ms?: number, progress?: number): void;
+  hideToast(): void;
+  offer(name: string): Promise<boolean>;
+  setMagnifier(on: boolean): void;
+  pokeChrome(): void;
+  toggleChrome(): void;
+  openShelfPanel(row: ShelfRow): void;
+  escape(): boolean;
+  openSearch(): void;
+  toggleLightPop(): void;
+  openDetails(meta: AppBookMeta | null): void;
+  openIndex(): void;
+  setReading(open: boolean, reader: Reader): void;
+  placePicked(): void;
+  setFinger(label: string | null): void;
+  toggleInkPop(show: boolean): void;
+  updateReaderBar(state: Record<string, unknown>): void;
+  copyPicked(): void;
+  onOutline?: ((o: unknown) => void) | null;
+  onOpened?: (() => void) | null;
+}
+
+interface ArrangePatch {
+  plank?: string;
+  group?: string;
+  order?: string;
+  reverse?: boolean;
+}
+
+interface FetchRowLike {
+  title: string;
+  author?: string;
+  lib: string;
+  rtl?: boolean;
+  [key: string]: unknown;
+}
+
+interface JudgeResult {
+  text?: boolean;
+  filled?: boolean;
+  designed?: boolean;
+  [key: string]: unknown;
+}
+
+interface RestoreResult {
+  settings?: boolean;
+  added: AppBookMeta[];
+  joined?: number;
+  lost: string[];
+  marked: string[];
+}
+
 class App {
+  canvas: HTMLCanvasElement;
+  isTouch: boolean;
+  penSeen: boolean;
+  metas: AppBookMeta[];
+  sort: string;
+  group: string;
+  reverse: boolean;
+  plank: string;
+  shelves: ShelfDef[];
+  marks: Map<string, number>;
+  libraryPaper: PaperSettings;
+  livingWear: boolean;
+  strongThrough: boolean;
+  handledCache: WeakMap<AppBookMeta, { src: string | undefined; bits: Uint8Array }>;
+  theme: string;
+  dirty: number;
+  lastT: number;
+  pending: PendingAction | null;
+  clock: number;
+  timeScale: number;
+  tapMs: number;
+
+  renderer!: THREE.WebGLRenderer;
+  maxAniso = 1;
+  scene!: THREE.Scene;
+  camera!: THREE.PerspectiveCamera;
+  cameraBase!: THREE.Vector3;
+  palette!: Palette;
+  stage!: StageLike;
+  lamps!: LampShow;
+  titles!: Titles;
+  shared!: SharedResources;
+  ui!: AppUI;
+  shelf!: Shelf;
+  reader!: Reader;
+  lighting!: Lighting;
+  magnifier!: Loupe;
+
+  w = 0;
+  h = 0;
+  lightRate = 30;
+  strain = 0;
+  toneBusy = false;
+  toneTried: Set<string> | null = null;
+  peek: PeekState | null = null;
+  peekT: ReturnType<typeof setTimeout> | number = 0;
+  peekMs = 6000;
+  libraryDirty = false;
+  resetting: Promise<void> | null = null;
+  turnSaveT: ReturnType<typeof setTimeout> | number = 0;
+  turnSave: (() => void) | null = null;
+  paperPrepT: ReturnType<typeof setTimeout> | number = 0;
+  bin: AppBookMeta[] | null = null;
+  binT: ReturnType<typeof setTimeout> | number = 0;
+  binMs = 9000;
+  backing = false;
+  importT: ReturnType<typeof setTimeout> | number = 0;
+  imported: ImportTally | null = null;
+  importing = 0;
+  imports: Promise<unknown> | null = null;
+  tabbing = false;
+  woke = false;
+  ctrlDown = false;
+  lens: LensPointerState | null = null;
+  shelfPointer: ShelfPointerState | null = null;
+  liftTimer: ReturnType<typeof setTimeout> | number = 0;
+  liftMs = 430;
+  edgeT: ReturnType<typeof setTimeout> | number = 0;
+  rowWheelT = 0;
+  stepping = false;
+  lightOnly = false;
+  lightUiT = 0;
+  lastRenderT = 0;
+
   constructor() {
-    this.canvas = document.getElementById('stage');
+    this.canvas = document.getElementById('stage') as HTMLCanvasElement;
     this.isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
     this.penSeen = false;
     this.metas = [];
@@ -114,7 +333,7 @@ class App {
     this.tapMs = 450; // longest press that still counts as a tap
   }
 
-  async init() {
+  async init(): Promise<void> {
     // canvas text needs the faces loaded before any spine / cover is drawn
     await Promise.all([
       document.fonts.load('400 40px "Folio Serif"'),
@@ -127,10 +346,10 @@ class App {
 
     this.initRenderer();
     this.initScene();
-    this.ui = new UI(this);
-    this.shelf = new Shelf(this);
-    this.reader = new Reader(this);
-    this.lighting = new Lighting(this);
+    this.ui = new UI(this as unknown as ConstructorParameters<typeof UI>[0]) as unknown as AppUI;
+    this.shelf = new Shelf(this as unknown as ConstructorParameters<typeof Shelf>[0]);
+    this.reader = new Reader(this as unknown as ReaderAppHost);
+    this.lighting = new Lighting(this as unknown as ConstructorParameters<typeof Lighting>[0]);
     this.magnifier = new Loupe();
     this.shelf.onSelect = (e) => this.onSelect(e);
     this.setTheme(null, true);
@@ -149,7 +368,7 @@ class App {
   }
 
   // ================================================================= renderer & scene
-  initRenderer() {
+  initRenderer(): void {
     const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.setClearColor(0x000000, 0);
@@ -164,7 +383,7 @@ class App {
    * The system took the graphics chip away for a while, as an iPad may from an app in the background. What is still in
    * memory three.js sends again by itself; this draws again what was only kept on the chip.
    */
-  repaint() {
+  repaint(): void {
     loadBindings(this.renderer, () => this.invalidate());
     this.shared.paper.restore();
     this.lighting.beams.restore();
@@ -173,36 +392,36 @@ class App {
     this.invalidate();
   }
 
-  initScene() {
+  initScene(): void {
     const scene = new THREE.Scene();
     this.scene = scene;
     this.camera = new THREE.PerspectiveCamera(FOV, 1, 1, 1200);
     this.cameraBase = new THREE.Vector3(0, 0, 54);
 
     this.palette = new Palette();
-    this.stage = new Stage(this); // what the books stand on
+    this.stage = new Stage(this) as unknown as StageLike; // what the books stand on
     scene.add(this.stage.mesh);
-    this.lamps = new LampShow(this); // the candle and the lamps
+    this.lamps = new LampShow(this as unknown as ConstructorParameters<typeof LampShow>[0]); // the candle and the lamps
     scene.add(this.lamps.group);
-    this.titles = new Titles(this); // the titles, in a row behind the books
+    this.titles = new Titles(this as unknown as ConstructorParameters<typeof Titles>[0]); // the titles, in a row behind the books
     scene.add(this.titles.group);
 
     // shared textures / materials
     const redraw = () => this.invalidate();
     // (a paper's picture loads when a book opens, or once you rest on a book on the shelf: onSelect)
-    const paper = new PaperMaps(this.renderer, { aniso: this.maxAniso, changed: redraw, relief: reliefOf });
+    const paper = new PaperMaps(this.renderer, { aniso: this.maxAniso, changed: redraw, relief: reliefOf as unknown as ConstructorParameters<typeof PaperMaps>[1]['relief'] });
     loadBindings(this.renderer, redraw); // cloth and leather
     this.shared = { paper, edges: edgesPicture(this.maxAniso, redraw) };
   }
 
-  get width() {
+  get width(): number {
     return this.w || window.innerWidth;
   }
-  get height() {
+  get height(): number {
     return this.h || window.innerHeight;
   }
 
-  resize() {
+  resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.w = w;
@@ -234,32 +453,32 @@ class App {
     this.invalidate();
   }
 
-  worldPerPx(z) {
+  worldPerPx(z: number): number {
     const dist = this.cameraBase.z - z;
     return (2 * Math.tan((FOV * DEG) / 2) * dist) / this.height;
   }
 
-  invalidate() {
+  invalidate(): void {
     this.dirty = Math.max(this.dirty, 2);
   }
 
   // ================================================================= library
-  async loadLibrary(selectId, { animate = false } = {}) {
-    this.metas = await store.listBooks();
+  async loadLibrary(selectId: string | null = null, { animate = false } = {}): Promise<void> {
+    this.metas = (await store.listBooks()) as unknown as AppBookMeta[];
     // books from before one type system for every spine were given a random style (serif, mono or sans): they
     // take the house style once; a style picked later in Details stays
-    const retype = this.metas.filter((m) => m.look && (m.look.type || 0) < 2);
+    const retype = this.metas.filter((m) => m.look && ((m.look.type as number) || 0) < 2);
     for (const m of retype) {
       m.look = { ...m.look, spineStyle: 'serif', type: 2 };
       // and the foils that stood apart from the rest (coral, mint) become gold
-      if (['#e58a6a', '#9fd0c0'].includes(m.look.accent)) m.look.accent = '#d9ab5f';
+      if (m.look.accent && ['#e58a6a', '#9fd0c0'].includes(m.look.accent)) m.look.accent = '#d9ab5f';
     }
-    if (retype.length) store.putBooks(retype).catch((e) => console.warn('retype', e));
-    this.marks = await store.countMarks().catch(() => new Map());
-    const laid = [];
+    if (retype.length) store.putBooks(retype).catch((e: unknown) => console.warn('retype', e));
+    this.marks = (await store.countMarks().catch(() => new Map())) as Map<string, number>;
+    const laid: AppBookMeta[] = [];
     for (const m of this.metas) if (await this.lay(m)) laid.push(m);
-    if (laid.length) store.putBooks(laid).catch((e) => console.warn('lay', e));
-    if (reconcileShelves(this.shelves, this.metas)) saveShelves(this.shelves);
+    if (laid.length) store.putBooks(laid).catch((e: unknown) => console.warn('lay', e));
+    if (reconcileShelves(this.shelves, this.metas as unknown as ArrangeBook[])) saveShelves(this.shelves);
     if (!selectId) {
       const recent = [...this.metas].sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))[0];
       selectId = recent ? recent.id : null;
@@ -274,14 +493,14 @@ class App {
    * A cover printed on the outside is not a page inside as well (leaves.js): when that has changed for a book, or more is
    * known about it, its pages are laid on the leaves anew. Whether anything changed (then it wants saving).
    */
-  async lay(meta) {
+  async lay(meta: AppBookMeta): Promise<boolean> {
     let kept = false;
     const r = this.reader;
     const open = r.isOpen && r.meta.id === meta.id;
-    const out = meta.turned ? pagesFor(meta) < meta.turned : fromFor(meta) > 1;
+    const out = meta.turned ? pagesFor(meta) < Number(meta.turned) : fromFor(meta) > 1;
     if (meta.cut == null && out) {
       // (you wrote on page 1: it stays inside too)
-      const marks = open ? r.ink.marks : await store.getMarks(meta.id).catch(() => new Map());
+      const marks = open ? r.ink.marks : ((await store.getMarks(meta.id).catch(() => new Map())) as Map<number, unknown[]>);
       if ((marks.get(realPage(meta, 1)) || []).length) {
         meta.cut = 1;
         kept = true;
@@ -302,35 +521,35 @@ class App {
    * after it was added, one book at a time, never while one is being read (its own pages come first) and not the very
    * large files (they get it when opened).
    */
-  async backfillPaperTone() {
+  async backfillPaperTone(): Promise<void> {
     if (this.toneBusy) return;
     this.toneBusy = true;
     const tried = (this.toneTried = this.toneTried || new Set());
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     try {
       for (;;) {
         await wait(1200);
         while (this.reader.active) await wait(2500);
         // (page 1 is outside: is it a cover, and what comes behind it?)
-        const unsure = (x) => x.look && x.look.coverMode === 'image' && x.pages > 1 && (x.cut == null || x.coverV !== COVER_V);
+        const unsure = (x: AppBookMeta) => x.look && x.look.coverMode === 'image' && x.pages > 1 && (x.cut == null || x.coverV !== COVER_V);
         // (the books you are reading first)
         const m = this.metas
           .filter((x) => (!x.pageTone || x.inner == null || unsure(x)) && !tried.has(x.id))
           .sort((a, b) => (b.openedAt || 0) - (a.openedAt || 0))[0];
         if (!m) break;
         tried.add(m.id);
-        const blob = await store.getFile(m.id).catch(() => null);
+        const blob = (await store.getFile(m.id).catch(() => null)) as Blob | null;
         if (!blob) continue;
         if (blob.size > 150e6) {
-          if (unsure(m) && m.pageTone) await this.judge(m, null).catch((err) => console.warn('cover', m.title, err));
+          if (unsure(m) && m.pageTone) await this.judge(m, null).catch((err: unknown) => console.warn('cover', m.title, err));
           continue;
         }
-        let doc = null;
+        let doc: PdfDocument | null = null;
         try {
           doc = await openPdf(await blob.arrayBuffer());
           if (unsure(m)) await this.judge(m, doc);
           if (m.pageTone && m.inner != null) continue;
-          const { tone, inner } = await samplePages(m.turned ? turnedDoc(doc) : doc, fromOf(m));
+          const { tone, inner } = (await samplePages(m.turned ? turnedDoc(doc) : doc, fromOf(m))) as { tone: string | null; inner: number | null };
           // the library may have been reloaded meanwhile: write to the book as it is now
           const cur = this.metas.find((x) => x.id === m.id);
           if (!cur) continue;
@@ -342,14 +561,14 @@ class App {
           }
           await store.putBook(cur);
           const e = this.shelf.all.get(cur.id);
-          if (e) e.meta.inner = cur.inner;
+          if (e) (e.meta as AppBookMeta).inner = cur.inner;
           if (toned) continue;
           if (e) {
             e.meta.pageTone = tone;
             if (e !== this.shelf.hiddenEntry) this.shelf.syncPaper(e);
           }
           this.invalidate();
-        } catch (err) {
+        } catch (err: unknown) {
           console.warn('paper tone', m.title, err);
         } finally {
           if (doc) doc.destroy();
@@ -365,35 +584,35 @@ class App {
    * COVER_V 2, it comes back inside and the book gets a cloth like any other; what you chose yourself stays. A page of print
    * is inside either way. `doc` is null for a very large file: its cover's picture and its paper's colour have to do.
    */
-  async judge(meta, doc) {
-    let canvas;
+  async judge(meta: AppBookMeta, doc: PdfDocument | null): Promise<void> {
+    let canvas: HTMLCanvasElement;
     if (doc) {
       const { width, height } = (await doc.getPage(1)).getViewport({ scale: 1 });
-      canvas = await renderPageToCanvas(doc, 1, 1024, Math.round((1024 * height) / width));
+      canvas = (await renderPageToCanvas(doc, 1, 1024, Math.round((1024 * height) / width))) as HTMLCanvasElement;
     } else {
-      const pic = await createImageBitmap(await store.getCover(meta.id));
+      const pic = await createImageBitmap((await store.getCover(meta.id)) as Blob);
       canvas = document.createElement('canvas');
       canvas.width = pic.width;
       canvas.height = pic.height;
-      canvas.getContext('2d').drawImage(pic, 0, 0);
+      canvas.getContext('2d')!.drawImage(pic, 0, 0);
       pic.close();
     }
-    const v = await judgeCover(canvas, doc, meta.pageTone);
+    const v = (await judgeCover(canvas, doc as unknown as Parameters<typeof judgeCover>[1], meta.pageTone)) as unknown as JudgeResult;
     canvas.width = canvas.height = 1;
-    const cut = v.text ? 1 : meta.cut ?? (doc ? await coverCut(doc) : undefined);
+    const cut = v.text ? 1 : meta.cut ?? (doc ? await coverCut(doc as unknown as Parameters<typeof coverCut>[0]) : undefined);
     const cur = this.metas.find((x) => x.id === meta.id); // (the library may have been reloaded meanwhile)
     const r = this.reader;
     if (!cur || !cur.look || cur.look.coverMode !== 'image') return;
     if (r.isOpen && r.meta.id === cur.id) {
-      this.toneTried.delete(cur.id); // (its pages stay where they are while you read: again when it is shut)
+      this.toneTried?.delete(cur.id); // (its pages stay where they are while you read: again when it is shut)
       return;
     }
     const wrong = cur.coverV !== COVER_V && v.filled && !v.designed;
     if (cur.cut !== 1) cur.cut = cut;
     cur.coverV = COVER_V;
     if (wrong) {
-      const was = chooseLook(cur.id, cur.title, { ...v, designed: true });
-      const { cloth, ink, accent, coverMode } = chooseLook(cur.id, cur.title, v);
+      const was = chooseLook(cur.id, cur.title, { ...v, designed: true } as unknown as Parameters<typeof chooseLook>[2]) as unknown as ShelfBookLook;
+      const { cloth, ink, accent, coverMode } = chooseLook(cur.id, cur.title, v as unknown as Parameters<typeof chooseLook>[2]) as unknown as ShelfBookLook;
       // (a cloth of your own choice stays)
       this.setLook(cur, near(cur.look.cloth, was.cloth) ? { cloth, ink, accent, coverMode } : { coverMode });
     } else {
@@ -407,7 +626,7 @@ class App {
    * A tap on a flag. The first only raises it and shows where it leads, so a stray tap never takes you away;
    * tapping it again (or its label) goes there, keeping your place to go back to.
    */
-  flagTap(hit, where) {
+  flagTap(hit: { entry: ShelfEntry; flag: Flag }, where: 'shelf' | 'reader'): void {
     const pk = this.peek;
     if (pk && pk.where === where && pk.flag.key === hit.flag.key && pk.entry === hit.entry) {
       this.goToFlag();
@@ -422,7 +641,7 @@ class App {
     this.invalidate();
   }
 
-  clearPeek() {
+  clearPeek(): void {
     const pk = this.peek;
     if (!pk) return;
     this.peek = null;
@@ -432,7 +651,7 @@ class App {
     this.invalidate();
   }
 
-  goToFlag() {
+  goToFlag(): void {
     const pk = this.peek;
     if (!pk) return;
     this.clearPeek();
@@ -444,10 +663,10 @@ class App {
   }
 
   /** Keep a raised flag's label beside it (or drop the flag when it has gone from view). */
-  placePeek() {
+  placePeek(): void {
     const pk = this.peek;
     if (!pk) return;
-    let box = null;
+    let box: FlagBox | null = null;
     if (pk.where === 'reader') box = this.reader.isOpen ? this.reader.flagBox(pk.flag.key) : null;
     else if (!this.reader.isOpen) {
       const it = this.shelf.flagBoxes(pk.entry).find((x) => x.flag.key === pk.flag.key);
@@ -458,21 +677,21 @@ class App {
   }
 
   /** Stand the books on the shelf as the current grouping and order say. */
-  arrange(selectId = null, { animate = false } = {}) {
-    const L = arrangeLayout(this.metas, { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, marks: this.marks });
+  arrange(selectId: string | null = null, { animate = false } = {}): void {
+    const L = arrangeLayout(this.metas as unknown as ArrangeBook[], { group: this.group, order: this.sort, reverse: this.reverse, shelves: this.shelves, marks: this.marks }) as unknown as ShelfLayout;
     this.shelf.setLayout(L, selectId, { animate });
     this.titles.set(this.shelf.entries.map((e) => e.meta));
     this.ui.setSortLabel(this.arrangeLabel());
   }
 
-  arrangeLabel() {
+  arrangeLabel(): string {
     const g = GROUPS.find((x) => x.key === this.group) || GROUPS[0];
     const o = ORDERS.find((x) => x.key === this.sort) || ORDERS[0];
     return `${g.title} · ${o.short}${this.reverse ? ' ↓' : ''}`;
   }
 
   /** Change how the books stand: { group, order, reverse, plank }. The books glide to their new places. */
-  async setArrangement(patch) {
+  async setArrangement(patch: ArrangePatch): Promise<void> {
     if (patch.plank) {
       this.plank = patch.plank;
       setPref('plank', this.plank);
@@ -485,7 +704,8 @@ class App {
     if (patch.order) {
       if (patch.order === 'manual' && this.sort !== 'manual' && !this.metas.some((m) => m.order != null)) {
         // "My order" starts from the order the shelf shows now
-        store.putBooks(seedManualOrder(sortBooks(this.metas, this.sort, this.reverse, this.marks))).catch((e) => console.warn('save order', e));
+        const ordered = seedManualOrder(sortBooks(this.metas as unknown as ArrangeBook[], this.sort, this.reverse, this.marks));
+        store.putBooks(ordered as unknown as Parameters<typeof store.putBooks>[0]).catch((e: unknown) => console.warn('save order', e));
       }
       this.sort = patch.order;
       setPref('sort', this.sort);
@@ -500,7 +720,7 @@ class App {
         this.libraryDirty = true;
         return;
       }
-      if (patch.order === 'marked') this.marks = await store.countMarks().catch(() => this.marks);
+      if (patch.order === 'marked') this.marks = (await store.countMarks().catch(() => this.marks)) as Map<string, number>;
       const cur = this.currentMeta();
       this.arrange(cur && cur.id, { animate: true });
     }
@@ -509,13 +729,14 @@ class App {
 
   // ---------------------------------------------------------------- paper
   /** A book's paper, ready for the renderer: its own, or the library's (paper.js). */
-  paperFor(meta) {
-    return resolvePaper(meta.paper || (meta.text && meta.text.sheet) || this.libraryPaper, {
-      scanTone: meta.pageTone || null,
-      lived: this.livingWear ? this.livedWear(meta) : 0,
-      type: fromType(meta),
+  paperFor(meta: AppBookMeta | ShelfBookMeta): PaperResultLike {
+    const m = meta as AppBookMeta;
+    return resolvePaper(m.paper || (m.text && m.text.sheet) || this.libraryPaper, {
+      scanTone: m.pageTone || null,
+      lived: this.livingWear ? this.livedWear(m) : 0,
+      type: fromType(m),
       strong: this.strongThrough,
-    });
+    }) as unknown as PaperResultLike;
   }
 
   /**
@@ -523,7 +744,7 @@ class App {
    * the change is done (a slider let go): save it and stand the shelf again (a new weight is a new thickness).
    * While the slider moves, an open book shows it at once.
    */
-  setBookPaper(meta, settings, { final = true } = {}) {
+  setBookPaper(meta: AppBookMeta, settings: PaperSettings | null, { final = true } = {}): void {
     if (settings) meta.paper = { ...settings };
     else delete meta.paper;
     if (this.reader.isOpen && this.reader.meta === meta) this.reader.applyPaper(!final);
@@ -533,22 +754,22 @@ class App {
   }
 
   /** The library's paper (every book without its own). */
-  setLibraryPaper(settings, { final = true } = {}) {
+  setLibraryPaper(settings: PaperSettings, { final = true } = {}): void {
     this.libraryPaper = { ...settings };
-    if (this.reader.isOpen && !this.reader.meta.paper) this.reader.applyPaper(!final);
+    if (this.reader.isOpen && !(this.reader.meta as AppBookMeta).paper) this.reader.applyPaper(!final);
     if (!final) return;
     saveLibraryPaper(this.libraryPaper);
     this.repaper();
   }
 
-  setLivingWear(on) {
+  setLivingWear(on: boolean): void {
     this.livingWear = !!on;
     saveLivingWear(this.livingWear);
     if (this.reader.isOpen) this.reader.applyPaper();
     this.repaper();
   }
 
-  setStrongThrough(on) {
+  setStrongThrough(on: boolean): void {
     this.strongThrough = !!on;
     saveStrongThrough(this.strongThrough);
     if (this.reader.isOpen) this.reader.applyPaper();
@@ -558,14 +779,14 @@ class App {
   /**
    * A book made from a text is set in another way (textbook.js); lying open, it stays open at your place. step(0 … 1).
    */
-  resetText(id, choice, step = null) {
+  resetText(id: string, choice: Record<string, unknown>, step: ((p: number) => void) | null = null): Promise<void> {
     const go = () => this.resetNow(id, choice, step);
     const run = (this.resetting || Promise.resolve()).then(go, go); // (one after another)
     this.resetting = run;
     return run;
   }
 
-  async resetNow(id, choice, step) {
+  async resetNow(id: string, choice: Record<string, unknown>, step: ((p: number) => void) | null): Promise<void> {
     const r = this.reader;
     const find = () => this.metas.find((m) => m.id === id);
     const mine = () => r.isOpen && r.meta.id === id;
@@ -575,15 +796,15 @@ class App {
     let held = false;
     await still();
     try {
-      await resetBook(find(), choice, {
-        step,
+      await resetBook(find() as unknown as Parameters<typeof resetBook>[0], choice as unknown as Parameters<typeof resetBook>[1], {
+        step: step ?? undefined,
         ready: () => {
           if (mine() && r.phase === 'reading') {
             held = true;
             r.hold();
-            return { meta: r.meta, marks: r.ink.marks };
+            return { meta: r.meta as unknown as Parameters<typeof resetBook>[0], marks: r.ink.marks as unknown as NonNullable<ReturnType<NonNullable<NonNullable<Parameters<typeof resetBook>[2]>['ready']>>['marks']> };
           }
-          return { meta: find(), marks: null };
+          return { meta: find() as unknown as Parameters<typeof resetBook>[0], marks: null };
         },
       });
     } finally {
@@ -601,15 +822,15 @@ class App {
   }
 
   /** Read a PDF from right to left, or no more. Lying open, it stays open where you are. */
-  async turnBook(id) {
+  async turnBook(id: string): Promise<void> {
     const r = this.reader;
-    const meta = () => (r.isOpen && r.meta.id === id ? r.meta : this.metas.find((m) => m.id === id));
+    const meta = () => (r.isOpen && r.meta.id === id ? (r.meta as AppBookMeta) : this.metas.find((m) => m.id === id));
     while (r.isOpen && r.phase !== 'reading') await new Promise((ok) => setTimeout(ok, 120));
     const open = r.isOpen && r.meta.id === id;
     if (open) r.hold();
     try {
-      const m = meta();
-      const marks = open ? r.ink.marks : await store.getMarks(id);
+      const m = meta()!;
+      const marks = open ? r.ink.marks : ((await store.getMarks(id)) as Map<number, unknown[]>);
       await store.turnBook(m, turnAround(m, marks));
       const same = this.metas.find((x) => x.id === id);
       if (same && same !== m) Object.assign(same, m);
@@ -624,7 +845,7 @@ class App {
   }
 
   /** Papers changed: page blocks recoloured, and books whose paper got thicker or thinner rebuilt. */
-  repaper() {
+  repaper(): void {
     if (this.reader.isOpen) {
       // the open book keeps its shape until it is closed
       this.libraryDirty = true;
@@ -637,17 +858,17 @@ class App {
   }
 
   /** Wear from reading (0…1): grows with the pages turned by hand, ≈ 0.15 after reading a 600-page book once. */
-  livedWear(meta) {
+  livedWear(meta: AppBookMeta): number {
     return 1 - Math.exp(-(meta.turns || 0) / 1800);
   }
 
   /** Whether leaf k of a book has been turned by hand (books wear as you read them). */
-  handled(meta, k) {
+  handled(meta: AppBookMeta, k: number): boolean {
     const bits = this.handledBits(meta);
     return k >= 0 && (bits[k >> 3] & (1 << (k & 7))) !== 0;
   }
 
-  handledBits(meta) {
+  handledBits(meta: AppBookMeta): Uint8Array {
     let c = this.handledCache.get(meta);
     if (!c || c.src !== meta.handled) {
       const n = Math.ceil(Math.ceil((meta.pages || 1) / 2) / 8);
@@ -667,11 +888,11 @@ class App {
   }
 
   /** A leaf turned by hand: remember it and count the turn (saved a moment later). */
-  noteTurn(meta, k) {
+  noteTurn(meta: AppBookMeta, k: number): void {
     const bits = this.handledBits(meta);
     if (k >> 3 < bits.length) bits[k >> 3] |= 1 << (k & 7);
     meta.handled = btoa(String.fromCharCode(...bits));
-    this.handledCache.get(meta).src = meta.handled;
+    this.handledCache.get(meta)!.src = meta.handled;
     meta.turns = (meta.turns || 0) + 1;
     clearTimeout(this.turnSaveT);
     this.turnSave = () => {
@@ -682,22 +903,22 @@ class App {
   }
 
   /** The app is being put away or closed: whatever was still waiting to be saved is saved at once. */
-  saveNow() {
+  saveNow(): void {
     clearTimeout(this.turnSaveT);
     if (this.turnSave) this.turnSave();
     this.reader.saveNow();
   }
 
   // ---------------------------------------------------------------- your shelves
-  createShelf(name) {
-    const s = { id: newShelfId(), name: (name || '').trim().slice(0, 40) || 'New shelf' };
+  createShelf(name: string): ShelfDef {
+    const s: ShelfDef = { id: newShelfId(), name: (name || '').trim().slice(0, 40) || 'New shelf' };
     this.shelves.push(s);
     saveShelves(this.shelves);
     this.relayout(null, true);
     return s;
   }
 
-  renameShelf(id, name) {
+  renameShelf(id: string, name: string): void {
     const s = this.shelves.find((x) => x.id === id);
     const n = (name || '').trim().slice(0, 40);
     if (!s || !n) return;
@@ -709,7 +930,7 @@ class App {
     this.relayout();
   }
 
-  moveShelf(id, dir) {
+  moveShelf(id: string, dir: number): void {
     const i = this.shelves.findIndex((x) => x.id === id);
     const j = i + dir;
     if (i < 0 || j < 0 || j >= this.shelves.length) return;
@@ -718,7 +939,7 @@ class App {
     this.relayout();
   }
 
-  async deleteShelf(id) {
+  async deleteShelf(id: string): Promise<void> {
     const changed = this.metas.filter((m) => m.shelf === id);
     for (const m of changed) {
       m.shelf = null;
@@ -732,7 +953,7 @@ class App {
   }
 
   /** Put a book on one of your shelves (null: on none). One shelf per book. */
-  async setBookShelf(meta, shelfId, section = null) {
+  async setBookShelf(meta: AppBookMeta, shelfId: string | null, section: string | null = null): Promise<void> {
     const s = this.shelves.find((x) => x.id === shelfId);
     // sections belong to a shelf: a book changing shelves leaves its section behind
     if ((meta.shelf || null) !== (s ? s.id : null) || section != null) meta.section = s && section ? section : null;
@@ -743,7 +964,7 @@ class App {
   }
 
   /** A book's section on its shelf ('' or null: none). */
-  async setBookSection(meta, name) {
+  async setBookSection(meta: AppBookMeta, name: string | null): Promise<void> {
     const v = (name || '').trim().slice(0, 60) || null;
     if ((meta.section || null) === v) return;
     meta.section = meta.shelf ? v : null;
@@ -752,7 +973,7 @@ class App {
   }
 
   /** Rename a section of a shelf (every book in it); an empty name dissolves it. */
-  async renameSection(shelfId, from, to) {
+  async renameSection(shelfId: string, from: string, to: string | null): Promise<void> {
     const v = (to || '').trim().slice(0, 60) || null;
     const books = this.metas.filter((m) => m.shelf === shelfId && m.section === from);
     if (!books.length || v === from) return;
@@ -762,7 +983,7 @@ class App {
   }
 
   /** Re-stand the books after a change, keeping the face-out book (or `selectId`). */
-  relayout(selectId = null, toNewShelf = false) {
+  relayout(selectId: string | null = null, toNewShelf = false): void {
     if (this.reader.isOpen) {
       this.libraryDirty = true;
       return;
@@ -773,22 +994,22 @@ class App {
     this.invalidate();
   }
 
-  onRowChange(row) {
+  onRowChange(row: ShelfRow): void {
     this.titles.set(row.entries.map((e) => e.meta));
     this.ui.setShelfName && this.ui.setShelfName(this.shelf.mode === 'case' ? row.label : null);
   }
 
-  sortedMetas() {
-    return sortBooks(this.metas, this.sort, this.reverse, this.marks);
+  sortedMetas(): AppBookMeta[] {
+    return sortBooks(this.metas as unknown as ArrangeBook[], this.sort, this.reverse, this.marks) as unknown as AppBookMeta[];
   }
 
-  currentMeta() {
-    if (this.reader.isOpen) return this.reader.meta;
+  currentMeta(): AppBookMeta | null {
+    if (this.reader.isOpen) return this.reader.meta as AppBookMeta;
     const e = this.shelf.entries[this.shelf.selected];
-    return e ? e.meta : null;
+    return e ? (e.meta as AppBookMeta) : null;
   }
 
-  onSelect(entry) {
+  onSelect(entry: ShelfEntry): void {
     if (this.peek && this.peek.where === 'shelf' && this.peek.entry !== entry) this.clearPeek();
     // its paper's maps, ready by the time it opens: once you've rested on it a moment (not for every book scrolled
     // past, nor at launch)
@@ -802,27 +1023,27 @@ class App {
   }
 
   /** The theme's colours, or a book's ('color'). */
-  setTheme(look, now = false) {
+  setTheme(look: ShelfBookLook | null, now = false): void {
     this.ui.setTheme(this.theme);
     this.palette.set(this.theme, look, now);
     this.invalidate();
   }
 
   /** The wall: plaster ('light'), black ('dark'), or the colour of the book you are at ('color'). */
-  setWall(theme) {
+  setWall(theme: string): void {
     this.theme = theme;
     setPref('theme', theme);
     const e = this.shelf.entries[this.shelf.selected];
-    this.setTheme(this.reader.isOpen ? this.reader.entry.look : e && e.look);
+    this.setTheme(this.reader.isOpen ? this.reader.entry!.look : (e ? e.look : null));
     this.shelf.setPlank(this.plank, this.theme === 'dark');
   }
 
-  selectBook(id) {
+  selectBook(id: string): void {
     if (this.reader.isOpen) return;
     this.shelf.selectById(id);
   }
 
-  openSelected() {
+  openSelected(): void {
     if (this.reader.isOpen || !this.shelf.entries.length) return;
     const e = this.shelf.entries[this.shelf.selected];
     if (!e) return;
@@ -836,7 +1057,7 @@ class App {
     this.reader.open(e);
   }
 
-  openBookById(id, page) {
+  openBookById(id: string, page?: number): void {
     const meta = this.metas.find((m) => m.id === id);
     if (!meta) return;
     if (this.reader.isOpen) {
@@ -853,10 +1074,10 @@ class App {
     this.selectBook(id);
   }
 
-  async onReaderClosed(entry) {
+  async onReaderClosed(entry: ShelfEntry): Promise<void> {
     if (this.magnifier.enabled) this.toggleMagnifier();
-    if (this.theme === 'color') this.setTheme(this.shelf.entries[this.shelf.selected]?.look);
-    if (await this.lay(entry.meta)) await store.putBook(entry.meta).catch(() => {});
+    if (this.theme === 'color') this.setTheme(this.shelf.entries[this.shelf.selected]?.look ?? null);
+    if (await this.lay(entry.meta as AppBookMeta)) await store.putBook(entry.meta).catch(() => {});
     if (this.pending && this.pending.remove) {
       const meta = this.pending.remove;
       this.pending = null;
@@ -881,7 +1102,7 @@ class App {
     }
   }
 
-  async updateMeta(meta, { retexture = false } = {}) {
+  async updateMeta(meta: AppBookMeta, { retexture = false } = {}): Promise<void> {
     await store.putBook(meta);
     if (retexture) {
       this.shelf.refreshEntry(meta);
@@ -890,13 +1111,13 @@ class App {
     this.invalidate();
   }
 
-  setLook(meta, patch) {
-    const look = { ...meta.look, ...patch };
+  setLook(meta: AppBookMeta, patch: Partial<ShelfBookLook>): void {
+    const look: ShelfBookLook = { ...meta.look, ...patch };
     if (patch.cloth) {
       const dark = luminance(look.cloth) < 0.3;
       look.ink = dark ? '#efebe2' : '#1f1d1a';
-      if (dark && luminance(look.accent) < 0.3) look.accent = '#d9ab5f';
-      if (!dark && luminance(look.accent) > 0.4) look.accent = '#1d1b19';
+      if (dark && look.accent && luminance(look.accent) < 0.3) look.accent = '#d9ab5f';
+      if (!dark && look.accent && luminance(look.accent) > 0.4) look.accent = '#1d1b19';
     }
     meta.look = look;
     const e = this.shelf.all.get(meta.id);
@@ -911,9 +1132,9 @@ class App {
   }
 
   /** A picture of yours on the front board; the binding takes its colour, as it does from a printed cover. */
-  async setOwnCover(meta, file) {
+  async setOwnCover(meta: AppBookMeta, file: File): Promise<void> {
     const url = URL.createObjectURL(file);
-    let c;
+    let c: HTMLCanvasElement;
     try {
       const im = new Image();
       im.src = url;
@@ -922,7 +1143,7 @@ class App {
       c = document.createElement('canvas');
       c.width = Math.max(1, Math.round((im.naturalWidth || 1200) * k));
       c.height = Math.max(1, Math.round((im.naturalHeight || 1800) * k));
-      const x = c.getContext('2d', { willReadFrequently: true });
+      const x = c.getContext('2d', { willReadFrequently: true })!;
       x.imageSmoothingQuality = 'high';
       x.fillStyle = '#fff';
       x.fillRect(0, 0, c.width, c.height);
@@ -932,23 +1153,25 @@ class App {
     }
     // (as it will be seen: cut to the board)
     const e = this.shelf.all.get(meta.id);
-    const { cloth, ink, accent } = chooseLook(meta.id, meta.title, { ...analyseCover(coverPicture(c, e ? e.d.Wc / e.d.Hc : meta.aspect)), designed: true });
+    const { cloth, ink, accent } = chooseLook(meta.id, meta.title, { ...analyseCover(coverPicture(c, e ? e.d.Wc / e.d.Hc : meta.aspect)), designed: true } as unknown as Parameters<typeof chooseLook>[2]) as unknown as ShelfBookLook;
     const ownCoverBlob = await canvasToBlob(c, 'image/jpeg', 0.9);
-    await store.putOwnCover(meta.id, ownCoverBlob);
-    meta.coverSha256 = await sha256Hex(ownCoverBlob).catch(() => meta.coverSha256);
+    if (ownCoverBlob) {
+      await store.putOwnCover(meta.id, ownCoverBlob);
+      meta.coverSha256 = await sha256Hex(ownCoverBlob).catch(() => meta.coverSha256);
+    }
     c.width = c.height = 1;
     this.setLook(meta, { coverMode: 'own', cloth, ink, accent });
   }
 
   /** Its cover went outside or came back in. */
-  async recover(meta) {
+  async recover(meta: AppBookMeta): Promise<void> {
     if (await this.lay(meta)) await store.putBook(meta).catch(() => {});
     if (this.toneTried) this.toneTried.delete(meta.id);
     this.backfillPaperTone(); // (what isn't known about it yet)
   }
 
   /** Bind every book in cloth or leather, and new books too. */
-  async setMaterialAll(kind) {
+  async setMaterialAll(kind: string): Promise<void> {
     setDefaultBinding(kind);
     for (const meta of this.metas) {
       if ((meta.look.material || 'cloth') === kind) continue;
@@ -964,7 +1187,7 @@ class App {
     this.invalidate();
   }
 
-  async removeBook(meta) {
+  async removeBook(meta: AppBookMeta): Promise<void> {
     if (this.reader.isOpen && this.reader.meta.id === meta.id) {
       this.pending = { remove: meta };
       this.reader.close();
@@ -978,7 +1201,7 @@ class App {
   }
 
   /** Books that go: off the shelf at once, but for a few seconds they can be had back, with everything in them. */
-  async putAside(metas) {
+  async putAside(metas: AppBookMeta[]): Promise<void> {
     await this.emptyBin();
     for (const m of metas) m.gone = Date.now();
     await store.putBooks(metas);
@@ -996,14 +1219,14 @@ class App {
   }
 
   /** What was put aside is deleted now: when its time is up, when more goes, and at the start (it was closed before that). */
-  async emptyBin() {
+  async emptyBin(): Promise<void> {
     clearTimeout(this.binT);
     this.bin = null;
-    for (const m of await store.goneBooks().catch(() => [])) await store.deleteBook(m.id);
+    for (const m of (await store.goneBooks().catch(() => [])) as AppBookMeta[]) await store.deleteBook(m.id);
   }
 
   /** Delete several books at once (the index's select mode): the open one closes first; the library reloads once. */
-  async removeBooks(metas) {
+  async removeBooks(metas: AppBookMeta[]): Promise<void> {
     if (!metas.length) return;
     const ids = new Set(metas.map((m) => m.id));
     if (this.reader.isOpen && ids.has(this.reader.meta.id)) {
@@ -1016,27 +1239,28 @@ class App {
     await this.loadLibrary(cur && !ids.has(cur.id) ? cur.id : null);
   }
 
-  async exportBook(meta) {
+  async exportBook(meta: AppBookMeta): Promise<void> {
     try {
       this.ui.toast('Exporting…', 6000);
-      const { blob, name, count } = await exportAnnotated(meta);
+      const { blob, name, count } = await exportAnnotated(meta as unknown as LibraryBookMeta);
       if (await this.giveFile(new File([blob], name, { type: 'application/pdf' }), meta.title)) this.ui.toast(count ? `Exported with ${count} mark${count === 1 ? '' : 's'}` : 'Exported');
-    } catch (err) {
+    } catch (err: unknown) {
       console.error(err);
-      this.ui.toast('Export failed: ' + (err.message || err));
+      this.ui.toast('Export failed: ' + (err instanceof Error ? err.message : String(err)));
     }
   }
 
   /** Hand a file over: on a tablet to its share sheet, else as a download. False: it was turned down. */
-  async giveFile(file, title, tapped = false) {
+  async giveFile(file: File, title: string, tapped = false): Promise<boolean> {
     if (navigator.canShare && this.isTouch && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title });
         return true;
-      } catch (err) {
-        if (err.name === 'AbortError') return false;
+      } catch (err: unknown) {
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'AbortError') return false;
         // (it took longer to make than a tap counts for: one more)
-        if (err.name === 'NotAllowedError' && !tapped) return (await this.ui.offer(file.name)) ? this.giveFile(file, title, true) : false;
+        if (name === 'NotAllowedError' && !tapped) return (await this.ui.offer(file.name)) ? this.giveFile(file, title, true) : false;
       }
     }
     const url = URL.createObjectURL(file);
@@ -1051,29 +1275,29 @@ class App {
   }
 
   /** Everything in one file (backup.js). */
-  async backUp() {
+  async backUp(): Promise<void> {
     if (this.backing) return;
     this.backing = true;
     try {
       this.saveNow();
-      const file = await makeBackup(this.metas, (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
+      const file = await makeBackup(this.metas as unknown as Parameters<typeof makeBackup>[0], (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
       this.ui.hideToast();
       if (await this.giveFile(file, 'Folio')) this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
-    } catch (err) {
+    } catch (err: unknown) {
       console.error('backup', err);
-      this.ui.toast('The backup failed: ' + (err.message || err), 7000);
+      this.ui.toast('The backup failed: ' + (err instanceof Error ? err.message : String(err)), 7000);
     } finally {
       this.backing = false;
     }
   }
 
   /** … and brought back: what is missing here is added, nothing is taken away. */
-  bringBack(file) {
+  bringBack(file: File): Promise<unknown> {
     return this.queueImport(1, async () => {
       const back = await openBackup(file);
       if (!back) return this.ui.toast('That is not a Folio backup', 5000);
       this.saveNow();
-      const res = await restoreBackup(back, this.metas, (i, n, title) => this.ui.toast(title, 60000, (i + 0.5) / n));
+      const res = (await restoreBackup(back, this.metas as unknown as Parameters<typeof restoreBackup>[1], (i, n, title) => this.ui.toast(title, 60000, (i + 0.5) / n))) as RestoreResult;
       if (res.settings) {
         location.reload(); // (the settings came along: they count from the start)
         return;
@@ -1084,7 +1308,7 @@ class App {
       if (res.lost.length) parts.push(`missing: ${res.lost.slice(0, 2).join(', ')}${res.lost.length > 2 ? ` and ${res.lost.length - 2} more` : ''}`);
       this.ui.toast(parts.join(', '), res.lost.length ? 9000 : 3000);
       if (this.reader.isOpen) {
-        this.metas = await store.listBooks().then((all) => all.map((m) => this.metas.find((x) => x.id === m.id) || m)); // (the open book stays the same object)
+        this.metas = await store.listBooks().then((all) => all.map((m) => this.metas.find((x) => x.id === m.id) || (m as unknown as AppBookMeta))); // (the open book stays the same object)
         this.libraryDirty = true;
         if (res.marked.includes(this.reader.meta.id)) await this.reader.reloadMarks();
         this.reader.syncFlags();
@@ -1092,14 +1316,14 @@ class App {
     });
   }
 
-  pickFiles() {
-    const input = document.getElementById('file-input');
+  pickFiles(): void {
+    const input = document.getElementById('file-input') as HTMLInputElement;
     input.value = '';
     input.click();
   }
 
-  pickFolder() {
-    const input = document.getElementById('folder-input');
+  pickFolder(): void {
+    const input = document.getElementById('folder-input') as HTMLInputElement;
     input.value = '';
     input.click();
   }
@@ -1109,12 +1333,12 @@ class App {
    * together) give several shelves. A shelf of the same name gets the new books; books already in the library
    * that stand on no shelf join it. The bookcase shows the shelf while it fills.
    */
-  addFolder(files, pathOf) {
+  addFolder(files: File[], pathOf?: (file: File) => string | undefined): Promise<unknown> {
     return this.queueImport(files.length, () => this.takeFolder(files, pathOf));
   }
 
-  async takeFolder(files, pathOf) {
-    let groups = folderShelves(files, pathOf);
+  async takeFolder(files: File[], pathOf?: (file: File) => string | undefined): Promise<void> {
+    let groups = folderShelves(files, pathOf as ((f: File) => string) | undefined);
     if (!groups.length) {
       this.ui.toast('No books in that folder', 2600);
       return;
@@ -1127,8 +1351,8 @@ class App {
     const total = groups.reduce((n, g) => n + g.files.length, 0);
     const reading = this.reader.isOpen;
     let done = 0;
-    let lastId = null;
-    const report = { added: 0, moved: 0, skipped: 0, failed: [], shelves: [] };
+    let lastId: string | null = null;
+    const report = { added: 0, moved: 0, skipped: 0, failed: [] as string[], shelves: [] as ShelfDef[] };
     try {
       if (this.group !== 'shelves') {
         this.group = 'shelves';
@@ -1147,28 +1371,28 @@ class App {
         // show the shelf straight away, and let it fill
         if (!reading) {
           this.arrange(null, { animate: true });
-          const ri = this.shelf.rows.findIndex((r) => r.shelfId === s.id);
+          const ri = this.shelf.rows.findIndex((r) => r.shelfId === s!.id);
           if (ri >= 0) this.shelf.goToRow(ri);
         }
         const order = this.sort === 'manual' ? Math.max(0, ...this.metas.map((m) => m.order || 0)) + 1024 : null;
         const res = await importFiles(
           g.files,
-          this.metas,
-          (i, n, fname) => this.ui.toast(fname, 60000, (done + i + 0.5) / total),
+          this.metas as unknown as LibraryBookMeta[],
+          (i, _n, fname) => this.ui.toast(fname, 60000, (done + i + 0.5) / total),
           {
             shelf: s.id,
             shelfName: s.name,
             order,
-            sectionFor: (f) => g.sectionOf.get(f),
+            sectionFor: (f) => g.sectionOf.get(f) ?? null,
             onAdded: (m) => {
-              this.metas.push(m);
+              this.metas.push(m as unknown as AppBookMeta);
               lastId = m.id;
               this.importTick(m.id);
             },
           },
         );
         done += g.files.length;
-        const moved = [];
+        const moved: LibraryBookMeta[] = [];
         for (const { meta, file } of res.known) {
           if (meta.shelf) continue;
           meta.shelf = s.id;
@@ -1183,7 +1407,7 @@ class App {
         report.failed.push(...res.failed);
       }
       // the summary
-      const said = [];
+      const said: string[] = [];
       const shelfNames = report.shelves.map((x) => `“${x.name}”`).join(', ');
       if (report.added || report.moved) {
         const n = report.added + report.moved;
@@ -1195,7 +1419,7 @@ class App {
       this.importT = 0;
       if (reading) this.libraryDirty = true;
       else {
-        await this.loadLibrary(lastId || (this.currentMeta() && this.currentMeta().id));
+        await this.loadLibrary(lastId || (this.currentMeta() && this.currentMeta()!.id));
         const last = report.shelves[report.shelves.length - 1];
         const ri = this.shelf.rows.findIndex((r) => r.shelfId === last.id);
         if (ri >= 0 && ri !== this.shelf.r) this.shelf.goToRow(ri);
@@ -1208,7 +1432,7 @@ class App {
   }
 
   /** While a folder comes in: stand the new books on the shelf every couple of seconds. */
-  importTick(id) {
+  importTick(id: string): void {
     if (this.reader.isOpen || this.importT) return;
     this.importT = setTimeout(() => {
       this.importT = 0;
@@ -1222,7 +1446,7 @@ class App {
   }
 
   /** What a finished import has to say; while more waits, it is kept for the end. `said`: about a folder's shelves. */
-  importDone({ added = 0, skipped = 0, failed = [], said = [] }, ms) {
+  importDone({ added = 0, skipped = 0, failed = [], said = [] }: Partial<ImportTally>, ms: number): void {
     const t = (this.imported ||= { added: 0, skipped: 0, failed: [], said: [] });
     t.added += added;
     t.skipped += skipped;
@@ -1243,17 +1467,17 @@ class App {
    * One lot of books comes in at a time. What is chosen meanwhile waits its turn, and says so. `importing`: how many lots
    * are still to be done.
    */
-  queueImport(count, job) {
+  queueImport<T>(count: number, job: () => Promise<T>): Promise<unknown> {
     if (this.importing) this.ui.toast(`${count} more to come`, 1600);
     this.importing = (this.importing || 0) + 1;
-    this.imports = (this.imports || Promise.resolve()).then(job).catch((err) => {
+    this.imports = (this.imports || Promise.resolve()).then(job).catch((err: unknown) => {
       console.error('import', err);
-      this.ui.toast('Import failed: ' + (err.message || err), 6000);
+      this.ui.toast('Import failed: ' + (err instanceof Error ? err.message : String(err)), 6000);
     }).finally(() => this.importing--);
     return this.imports;
   }
 
-  addFiles(files) {
+  addFiles(files: File[]): Promise<unknown> | null {
     const back = files.filter((f) => /\.zip$/i.test(f.name));
     for (const f of back) this.bringBack(f);
     files = files.filter((f) => !back.includes(f));
@@ -1264,38 +1488,39 @@ class App {
   }
 
   /** A text from the catalogue: fetched, and put on the shelf like any other. step(how far); → the book, or null. */
-  async fetchBook(row, { step, signal }) {
+  async fetchBook(row: FetchRowLike, { step, signal }: { step: (p: number) => void; signal?: AbortSignal }): Promise<LibraryBookMeta | null> {
     const { fetchRow, sourceOf } = await import('./catalogue.ts');
-    const file = await fetchRow(row, { step: (p) => step(p * 0.8), signal });
+    const file = (await fetchRow(row as unknown as Parameters<typeof fetchRow>[0], { step: (p: number) => step(p * 0.8), signal })) as File;
     const shelfId = this.shelf.mode === 'case' ? this.shelf.row.shelfId : null;
-    let res = null;
+    let res: ImportResult | null = null;
     await this.queueImport(1, async () => {
-      res = await this.takeFiles([file], shelfId, { source: sourceOf(row), title: row.title, author: row.author, sure: /^(?:archive|gutenberg|standard)$/.test(row.lib), rtl: !!row.rtl, step: (p) => step(0.8 + 0.2 * p) });
+      res = await this.takeFiles([file], shelfId, { source: sourceOf(row as unknown as Parameters<typeof sourceOf>[0]), title: row.title, author: row.author, sure: /^(?:archive|gutenberg|standard)$/.test(row.lib), rtl: !!row.rtl, step: (p: number) => step(0.8 + 0.2 * p) });
     });
-    if (res && res.failed.length) throw Object.assign(new Error('import'), { status: 'cannot be read' });
-    return res && (res.added[0] || (res.known[0] && res.known[0].meta));
+    const done = res as ImportResult | null;
+    if (done && done.failed.length) throw Object.assign(new Error('import'), { status: 'cannot be read' });
+    return done && (done.added[0] || (done.known[0] && done.known[0].meta));
   }
 
-  async takeFiles(files, shelfId, about = null) {
+  async takeFiles(files: File[], shelfId: string | null, about: (ImportAbout & { step: (p: number) => void }) | null = null): Promise<ImportResult> {
     const s = this.shelves.find((x) => x.id === shelfId);
     const res = await importFiles(
       files,
-      this.metas,
+      this.metas as unknown as LibraryBookMeta[],
       (i, n, name) => (about ? about.step((i + 0.5) / n) : this.ui.toast(name, 60000, (i + 0.5) / n)),
       { about, shelf: s ? s.id : null, shelfName: s ? s.name : null, order: this.sort === 'manual' ? Math.max(0, ...this.metas.map((m) => m.order || 0)) + 1024 : null },
     );
     this.importDone({ added: res.added.length, skipped: res.skipped.length, failed: res.failed }, 2200);
     if (res.added.length && !this.reader.isOpen) {
-      this.metas = await store.listBooks();
+      this.metas = (await store.listBooks()) as unknown as AppBookMeta[];
       await this.loadLibrary(res.added[res.added.length - 1].id);
     } else if (res.added.length) {
-      this.metas = await store.listBooks();
+      this.metas = (await store.listBooks()) as unknown as AppBookMeta[];
       this.libraryDirty = true;
     }
     return res;
   }
 
-  toggleMagnifier() {
+  toggleMagnifier(): void {
     this.magnifier.enabled = !this.magnifier.enabled;
     if (this.magnifier.enabled) this.magnifier.point(this.width / 2, this.height / 2, true);
     this.ui.setMagnifier(this.magnifier.enabled);
@@ -1304,7 +1529,7 @@ class App {
   }
 
   // ================================================================= input
-  bindInput() {
+  bindInput(): void {
     const c = this.canvas;
     window.addEventListener('resize', () => this.resize());
     // moved to another screen: the same size, but other pixels
@@ -1314,19 +1539,19 @@ class App {
     document.addEventListener('gesturestart', (e) => e.preventDefault());
     document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
-    const input = document.getElementById('file-input');
+    const input = document.getElementById('file-input') as HTMLInputElement;
     input.addEventListener('change', () => {
       const files = [...(input.files || [])];
       input.value = ''; // (so that the same file can be chosen again)
       if (files.length) this.addFiles(files);
     });
-    const back = document.getElementById('backup-input');
+    const back = document.getElementById('backup-input') as HTMLInputElement;
     back.addEventListener('change', () => {
       const [file] = back.files || [];
       back.value = '';
       if (file) this.bringBack(file);
     });
-    const folder = document.getElementById('folder-input');
+    const folder = document.getElementById('folder-input') as HTMLInputElement;
     folder.addEventListener('change', () => {
       const files = [...(folder.files || [])];
       folder.value = '';
@@ -1353,7 +1578,7 @@ class App {
     );
     window.addEventListener('keydown', (e) => this.onKey(e));
     // is Ctrl (⌘) really held? a pinch on a touchpad only says so (see wheelZoom)
-    for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => (this.ctrlDown = e.ctrlKey || e.metaKey), true);
+    for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (e) => (this.ctrlDown = e.ctrlKey || e.metaKey), true);
     window.addEventListener('blur', () => (this.ctrlDown = false));
     window.addEventListener('pagehide', () => this.saveNow());
     document.addEventListener('visibilitychange', () => {
@@ -1366,7 +1591,7 @@ class App {
 
     // drag & drop
     let dragDepth = 0;
-    const drop = document.getElementById('drop');
+    const drop = document.getElementById('drop')!;
     window.addEventListener('dragenter', (e) => {
       if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
       dragDepth++;
@@ -1384,7 +1609,7 @@ class App {
       const files = [...(e.dataTransfer?.files || [])];
       const items = e.dataTransfer?.items;
       // a dropped folder becomes a shelf (the entries must be taken while the event lasts)
-      const walk = items && items.length && items[0].webkitGetAsEntry ? filesFromDrop(items) : null;
+      const walk = items && items.length && typeof items[0].webkitGetAsEntry === 'function' ? filesFromDrop(items as unknown as Parameters<typeof filesFromDrop>[0]) : null;
       if (walk)
         walk
           .then(({ pairs, hasFolder }) => {
@@ -1400,11 +1625,11 @@ class App {
     });
   }
 
-  ndc(x, y) {
+  ndc(x: number, y: number): THREE.Vector2 {
     return new THREE.Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1);
   }
 
-  onPointerDown(e) {
+  onPointerDown(e: PointerEvent): void {
     if (this.reader.isOpen && this.ui.chromeHidden && (e.clientY < 70 || e.clientY > this.height - 90) && !this.reader.hitBook(e.clientX, e.clientY) && !this.reader.pickFlag(e.clientX, e.clientY)) {
       this.ui.pokeChrome(); // a touch at the top or bottom edge brings the bars back (but a page's corner is there to be taken hold of)
       this.woke = true; // (it only shows them: the button that is there now isn't meant by it)
@@ -1415,7 +1640,7 @@ class App {
     } catch {
       /* a pointer the browser no longer tracks: carry on without capture */
     }
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    if (document.activeElement && document.activeElement !== document.body) (document.activeElement as HTMLElement).blur();
     const beside = this.ui.panelMode && e.pointerType !== 'mouse'; // (a tap beside a panel closes it, and turns nothing)
     if (beside) this.ui.closePanel();
     // a touch beside a popover closes it, and does nothing else (but a pen that comes down writes at once, if it's more than a tap)
@@ -1441,7 +1666,7 @@ class App {
       if (beside && this.reader.gesture) this.reader.gesture.quiet = true;
       return;
     }
-    const sp = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0, type: e.pointerType, axis: null, lift: false };
+    const sp: ShelfPointerState = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, lx: e.clientX, ly: e.clientY, lt: performance.now(), vx: 0, vy: 0, type: e.pointerType, axis: null, lift: false };
     this.shelfPointer = sp;
     // press and hold a book to lift it and carry it to a new place
     clearTimeout(this.liftTimer);
@@ -1456,7 +1681,7 @@ class App {
     }, this.liftMs || 430);
   }
 
-  onPointerMove(e) {
+  onPointerMove(e: PointerEvent): void {
     if (this.reader.isOpen && e.pointerType === 'mouse' && !e.buttons) {
       // the mouse near the top or the bottom brings the bars; while you're close to the text, only right at the edge, and if it stays
       const { near } = this.reader;
@@ -1516,7 +1741,7 @@ class App {
     if (e.pointerType === 'mouse' && !e.buttons) this.shelfHover(e.clientX, e.clientY);
   }
 
-  onPointerUp(e) {
+  onPointerUp(e: PointerEvent): void {
     if (this.lens && this.lens.id === e.pointerId) {
       const l = this.lens;
       this.lens = null;
@@ -1553,38 +1778,39 @@ class App {
     if (!hit) return;
     if (hit.tab) return void this.shelf.select(hit.tab.section.from);
     if (hit.plate) return void this.ui.openShelfPanel(hit.plate.row);
-    if (hit.entry.row !== this.shelf.r) {
+    if (hit.entry && hit.entry.row !== this.shelf.r) {
       // a book on another shelf of the bookcase: go there
       this.shelf.selectById(hit.entry.meta.id);
       return;
     }
+    if (!hit.entry) return;
     const i = this.shelf.entryIndex(hit.entry);
     if (i === this.shelf.selected && Math.abs(hit.entry.yaw) < 0.3) this.openSelected();
     else this.shelf.select(i);
   }
 
   /** A carried book was put down: give it its place in your own order. */
-  placeLifted(res) {
+  placeLifted(res: LiftEndResult | null): Promise<unknown> {
     if (!res) return Promise.resolve();
-    let changed;
+    let changed: AppBookMeta[];
     // on your own shelves a book can be carried into another section
-    const meta = res.entry.meta;
+    const meta = res.entry.meta as AppBookMeta;
     const newSection = res.section !== undefined && (meta.section || '') !== res.section;
     if (newSection) meta.section = res.section || null;
     if (this.sort !== 'manual') {
       // from now on the shelf keeps the order you make; start from what it shows (with the move)
-      const shown = [];
-      for (const r of this.shelf.rows) for (const e of r.entries) shown.push(e.meta);
+      const shown: AppBookMeta[] = [];
+      for (const r of this.shelf.rows) for (const e of r.entries) shown.push(e.meta as AppBookMeta);
       const rest = this.metas.filter((m) => !shown.includes(m));
-      changed = seedManualOrder([...shown, ...rest]);
+      changed = seedManualOrder([...shown, ...rest] as unknown as ArrangeBook[]) as unknown as AppBookMeta[];
       this.sort = 'manual';
       this.reverse = false;
       setPref('sort', this.sort);
       setPref('reverse', '0');
       this.ui.setSortLabel(this.arrangeLabel());
     } else {
-      res.entry.meta.order = orderBetween(res.prev && res.prev.meta, res.next && res.next.meta);
-      changed = [res.entry.meta];
+      res.entry.meta.order = orderBetween(res.prev && (res.prev.meta as unknown as ArrangeBook), res.next && (res.next.meta as unknown as ArrangeBook));
+      changed = [res.entry.meta as AppBookMeta];
     }
     if (newSection && !changed.includes(meta)) changed.push(meta);
     this.titles.set(this.shelf.entries.map((x) => x.meta));
@@ -1593,15 +1819,15 @@ class App {
       this.arrange(meta.id, { animate: true });
     }
     this.invalidate();
-    return store.putBooks(changed).catch((e) => console.warn('save order', e));
+    return store.putBooks(changed).catch((e: unknown) => console.warn('save order', e));
   }
 
-  shelfHover(x, y) {
+  shelfHover(x: number, y: number): void {
     const hit = this.shelf.pickFlag(x, y) || this.shelf.pick(this.ndc(x, y));
     this.canvas.style.cursor = hit ? 'pointer' : 'default';
   }
 
-  onWheel(e) {
+  onWheel(e: WheelEvent): void {
     e.preventDefault();
     if (this.reader.isOpen) {
       this.reader.wheel(e);
@@ -1618,11 +1844,12 @@ class App {
     this.shelf.wheel(e.deltaMode === 1 ? d * 30 : d);
   }
 
-  onKey(e) {
-    const tag = (e.target && e.target.tagName) || '';
+  onKey(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement | null;
+    const tag = (target && target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     // a button reached with Tab is pressed by Enter and Space (one that was clicked isn't in the way of either)
-    if ((e.key === 'Enter' || e.key === ' ') && this.tabbing && e.target.closest?.('button, a, summary, [role="button"]')) return;
+    if ((e.key === 'Enter' || e.key === ' ') && this.tabbing && target?.closest?.('button, a, summary, [role="button"]')) return;
     if (this.reader.isOpen && !READING_KEYS.has(e.key)) this.ui.pokeChrome();
     if (e.key === 'Escape') {
       if (this.ui.escape()) return;
@@ -1686,16 +1913,16 @@ class App {
   }
 
   /** The candle (kept for scripts and old tests). */
-  get candle() {
+  get candle(): unknown {
     return this.lighting.candle;
   }
-  lightCandle(minutes) {
+  lightCandle(minutes: number): void {
     this.lighting.lightCandle(minutes);
     this.ui.syncLight(this.lighting);
   }
 
   /** Debug/testing: step the simulation by `sec` seconds without waiting for frames. */
-  advance(sec, step = 1 / 60) {
+  advance(sec: number, step = 1 / 60): void {
     const n = Math.max(1, Math.round(sec / step));
     this.stepping = true; // (work that is spread over frames is done at once)
     for (let i = 0; i < n; i++) {
@@ -1711,7 +1938,7 @@ class App {
   }
 
   // ================================================================= loop
-  frame(tms) {
+  frame(tms: number): void {
     requestAnimationFrame((t) => this.frame(t));
     if (document.hidden) return;
     const t = tms / 1000;
@@ -1775,7 +2002,7 @@ class App {
   }
 
   /** What there is to see, onto the canvas. */
-  draw() {
+  draw(): void {
     const cam = this.camera;
     this.lighting.beforeRender(this.renderer);
     this.lamps.update();
@@ -1783,18 +2010,24 @@ class App {
     this.stage.render(this.renderer, cam);
     // The page's background is drawn here too, so that every pixel leaves this canvas finished. (A clear canvas over the
     // page would have to ask the browser to add light to it, and not every browser does: some cut it off.)
-    this.renderer.setClearColor(this.palette.bg, 1);
+    this.renderer.setClearColor(this.palette.bg as unknown as THREE.ColorRepresentation, 1);
     this.renderer.render(this.scene, cam);
     this.renderer.setClearColor(0x000000, 0);
-    if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value, this.reader.model.group.position.z);
+    if (this.magnifier.enabled && this.reader.isOpen) this.magnifier.render(this.renderer, this.scene, cam, this.stage.uniforms.under.value as THREE.Vector3, this.reader.model.group.position.z);
+  }
+}
+
+declare global {
+  interface Window {
+    folio?: App;
   }
 }
 
 const app = new App();
 window.folio = app;
-app.init().catch((err) => {
+app.init().catch((err: unknown) => {
   console.error(err);
-  document.body.insertAdjacentHTML('beforeend', `<p style="position:fixed;left:16px;bottom:60px;font:12px monospace">Could not start: ${String(err.message || err)}</p>`);
+  document.body.insertAdjacentHTML('beforeend', `<p style="position:fixed;left:16px;bottom:60px;font:12px monospace">Could not start: ${String(err instanceof Error ? err.message : err)}</p>`);
 });
 
 // Opt-in offline-first sync (no-op unless localStorage['helk-sync-url'] is configured).
@@ -1810,7 +2043,7 @@ import('./sync-runtime.ts')
 
 window.addEventListener('helk-library-changed', async () => {
   app.shelves = loadShelves();
-  app.metas = await store.listBooks().catch(() => app.metas);
+  app.metas = (await store.listBooks().catch(() => app.metas)) as AppBookMeta[];
   if (app.reader && app.reader.isOpen) {
     app.libraryDirty = true;
     return;

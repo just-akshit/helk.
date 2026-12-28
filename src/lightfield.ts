@@ -33,6 +33,7 @@ export interface PointLight {
   pos: readonly [number, number, number] | number[];
   power: number;
   soft: number;
+  size?: number;
   group?: number;
   lum?: number;
   cone?: LightCone | null;

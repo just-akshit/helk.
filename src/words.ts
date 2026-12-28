@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { LV, NR } from './airleaf.ts';
 import { clamp } from './anim.ts';
 import { NARC, STATIONS } from './block.ts';
-import { TOOL_KIND, inkSettings, makeStroke } from './ink.js';
+import { TOOL_KIND, inkSettings, makeStroke } from './ink.ts';
 import { firstInside, realPage } from './leaves.ts';
 import { NUMS, pdfNames, plain, printedNumbers, BookText, Numbers, boxes, letterAt, wordAt } from './text.ts';
 import * as store from './store.ts';

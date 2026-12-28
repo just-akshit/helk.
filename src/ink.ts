@@ -14,8 +14,175 @@
 import * as THREE from 'three';
 import * as store from './store.ts';
 
+export type RgbColor = [number, number, number];
+export type ToolKind = 'pen' | 'pencil' | 'marker';
+export type ToolName = 'pen' | 'pencil' | 'pink' | 'yellow';
+export type SettingToolName = ToolName | 'eraser';
+export type TipStyle = 'round' | 'chisel' | 'across';
+
+export interface PenColorEntry {
+  id: string;
+  rgb: RgbColor;
+  name: string;
+}
+
+export interface MarkerColorEntry {
+  id: string;
+  rgb: RgbColor;
+  a: number;
+  ui: string;
+  name: string;
+}
+
+export interface PencilGradeEntry {
+  id: string;
+  rgb: RgbColor;
+  a: number;
+  w: number;
+  cov: number;
+  name: string;
+}
+
+export interface PencilColorEntry {
+  id: string;
+  rgb: RgbColor | null;
+  ui?: string;
+  a?: number;
+  name: string;
+}
+
+export interface LegacyInk {
+  rgb: RgbColor;
+  alpha: number;
+  width: number;
+}
+
+export interface ToolSettings {
+  color?: string;
+  grade?: string;
+  size: number;
+  pressure?: number;
+  smooth?: number;
+  opacity?: number;
+  tip?: TipStyle;
+  lines?: boolean;
+}
+
+interface InkDefaults {
+  pen: { color: string; size: number; pressure: number; smooth: number };
+  pencil: { color: string; grade: string; size: number; pressure: number; smooth: number };
+  pink: { color: string; size: number; pressure: number; opacity: number; tip: TipStyle; smooth: number; lines: boolean };
+  yellow: { color: string; size: number; pressure: number; opacity: number; tip: TipStyle; smooth: number; lines: boolean };
+  eraser: { size: number };
+}
+
+export type InkChangeListener = (tool: string, key: string, value: unknown) => void;
+
+export interface DrawableStroke {
+  tool?: string;
+  pts?: number[];
+  w?: number;
+  c?: RgbColor;
+  a?: number;
+  tip?: TipStyle | string;
+  wf?: number[];
+  gf?: (number | null)[];
+  g?: string;
+  t?: string | null;
+}
+
+export interface Stroke extends DrawableStroke {
+  tool: string;
+  pts: number[];
+  w: number;
+}
+
+export interface StrokeLook {
+  rgb: RgbColor;
+  alpha: number;
+  tip: string;
+  kind: ToolKind;
+  cover: number;
+}
+
+export interface ClipRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface BoxRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface FindBox extends BoxRect {
+  on?: boolean;
+}
+
+export interface WashBox extends BoxRect {
+  line?: { down?: boolean; h: number };
+}
+
+export interface WashEnd {
+  y?: number;
+  x?: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+export interface OverLayer {
+  page: number;
+  wash?: WashBox[] | null;
+  ends?: WashEnd[] | null;
+  strokes?: Stroke[] | null;
+  box?: BoxRect | null;
+}
+
+interface PageLayer {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  base: HTMLCanvasElement | null;
+  bctx: CanvasRenderingContext2D | null;
+  tex: THREE.CanvasTexture;
+  dirty: boolean;
+  baseDirty: boolean;
+  full: boolean;
+  rect: BoxRect | null;
+}
+
+interface UndoOp {
+  type: 'add' | 'remove';
+  page: number;
+  strokes: Stroke[];
+}
+
+interface LiveStroke {
+  page: number;
+  stroke: Stroke & { wf: number[] };
+  kind: ToolKind;
+  sens: number;
+  k: number;
+  su: number;
+  sv: number;
+  sp: number | null;
+  ru: number;
+  rv: number;
+  rp: number | null;
+  st: number | null;
+  pred?: number[] | null;
+  predRect?: BoxRect | null;
+}
+
+export type InkUploadFn = (tex: THREE.CanvasTexture, canvas: HTMLCanvasElement, rect: ClipRect) => boolean;
+
 // ------------------------------------------------------------------ inks & settings
-export const PEN_COLORS = [
+export const PEN_COLORS: PenColorEntry[] = [
   { id: 'ink', rgb: [30, 28, 52], name: 'Blue-black' },
   { id: 'black', rgb: [24, 23, 22], name: 'Black' },
   { id: 'red', rgb: [172, 36, 34], name: 'Red' },
@@ -23,7 +190,7 @@ export const PEN_COLORS = [
   { id: 'green', rgb: [26, 104, 70], name: 'Green' },
 ];
 // alpha is per colour: under multiply a pale yellow needs more ink than a pink to read the same
-export const MARKER_COLORS = [
+export const MARKER_COLORS: MarkerColorEntry[] = [
   { id: 'yellow', rgb: [255, 240, 130], a: 0.8, ui: '#f4e400', name: 'Yellow' },
   { id: 'pink', rgb: [255, 150, 200], a: 0.48, ui: '#ff5fa8', name: 'Pink' },
   { id: 'green', rgb: [176, 238, 142], a: 0.62, ui: '#5fd35a', name: 'Green' },
@@ -33,7 +200,7 @@ export const MARKER_COLORS = [
 ];
 
 // legacy look of strokes saved without their own colour
-export const INKS = {
+export const INKS: Record<string, LegacyInk> = {
   pink: { rgb: [255, 150, 200], alpha: 0.48, width: 21 / 1024 },
   yellow: { rgb: [255, 240, 130], alpha: 0.8, width: 21 / 1024 },
   pen: { rgb: [30, 28, 52], alpha: 0.96, width: 2.4 / 1024 },
@@ -45,30 +212,30 @@ export const INKS = {
  * the graphite itself is dark. Harder leads (more clay) are paler, finer and cover less; softer ones darker and
  * broader. Measured against a printed page: 2H about L* 85, HB about 73, 2B about 66, 4B about 56.
  */
-export const PENCIL_GRADES = [
+export const PENCIL_GRADES: PencilGradeEntry[] = [
   { id: '2H', rgb: [76, 78, 84], a: 0.86, w: 1.6, cov: 0.58, name: '2H, hard and pale' },
   { id: 'HB', rgb: [48, 48, 52], a: 0.92, w: 1.9, cov: 0.74, name: 'HB' },
   { id: '2B', rgb: [40, 40, 43], a: 0.94, w: 2.3, cov: 0.82, name: '2B' },
   { id: '4B', rgb: [30, 30, 33], a: 0.96, w: 2.8, cov: 0.9, name: '4B, soft and dark' },
 ];
 // graphite takes its grey from the lead; the editor's red and blue pencils are waxier and a touch lighter
-export const PENCIL_COLORS = [
+export const PENCIL_COLORS: PencilColorEntry[] = [
   { id: 'graphite', rgb: null, ui: '#5a5b60', name: 'Graphite' },
   { id: 'red', rgb: [184, 50, 44], a: 0.9, name: 'Red' },
   { id: 'blue', rgb: [44, 84, 170], a: 0.9, name: 'Blue' },
 ];
 
-export const TOOL_KIND = { pen: 'pen', pencil: 'pencil', pink: 'marker', yellow: 'marker' };
+export const TOOL_KIND: Record<string, ToolKind> = { pen: 'pen', pencil: 'pencil', pink: 'marker', yellow: 'marker' };
 const BASE_W = { pen: 2.4 / 1024, marker: 21 / 1024 };
 // ranges for the settings sliders (size is a multiple of the base width)
-export const RANGES = {
+export const RANGES: Record<string, { size: [number, number]; opacity?: [number, number] }> = {
   pen: { size: [0.4, 3.5] },
   pencil: { size: [0.5, 3] },
   marker: { size: [0.5, 1.8], opacity: [0.4, 1.25] },
   eraser: { size: [0.5, 3] },
 };
 
-const DEFAULTS = {
+const DEFAULTS: InkDefaults = {
   pen: { color: 'ink', size: 1, pressure: 0.75, smooth: 0.3 },
   pencil: { color: 'graphite', grade: 'HB', size: 1, pressure: 0.8, smooth: 0.25 },
   pink: { color: 'pink', size: 1, pressure: 0.35, opacity: 1, tip: 'chisel', smooth: 0.35, lines: true },
@@ -78,21 +245,24 @@ const DEFAULTS = {
 const LS_KEY = 'folio.ink.v1';
 
 class InkSettings {
+  v: Record<string, ToolSettings> & InkDefaults;
+  listeners: Set<InkChangeListener>;
+
   constructor() {
-    this.v = structuredClone(DEFAULTS);
+    this.v = structuredClone(DEFAULTS) as Record<string, ToolSettings> & InkDefaults;
     try {
-      const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
+      const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null') as Record<string, Partial<ToolSettings>> | null;
       if (saved) for (const t in DEFAULTS) Object.assign(this.v[t], saved[t] || {});
     } catch {
       /* private mode or corrupt — defaults */
     }
     this.listeners = new Set();
   }
-  get(tool) {
+  get(tool: string): ToolSettings {
     return this.v[tool] || this.v.yellow;
   }
-  set(tool, key, value) {
-    this.v[tool][key] = value;
+  set(tool: string, key: string, value: unknown): void {
+    (this.v[tool] as unknown as Record<string, unknown>)[key] = value;
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(this.v));
     } catch {
@@ -100,25 +270,26 @@ class InkSettings {
     }
     for (const f of this.listeners) f(tool, key, value);
   }
-  reset(tool) {
-    for (const k in DEFAULTS[tool]) this.set(tool, k, DEFAULTS[tool][k]);
+  reset(tool: string): void {
+    const def = (DEFAULTS as unknown as Record<string, Record<string, unknown>>)[tool];
+    for (const k in def) this.set(tool, k, def[k]);
   }
-  onChange(f) {
+  onChange(f: InkChangeListener): void {
     this.listeners.add(f);
   }
-  markerColor(tool) {
+  markerColor(tool: string): MarkerColorEntry {
     const id = this.get(tool).color;
     return MARKER_COLORS.find((c) => c.id === id) || MARKER_COLORS[0];
   }
-  penColor() {
+  penColor(): PenColorEntry {
     const id = this.v.pen.color;
     return PEN_COLORS.find((c) => c.id === id) || PEN_COLORS[0];
   }
-  pencilGrade() {
+  pencilGrade(): PencilGradeEntry {
     const id = this.v.pencil.grade;
     return PENCIL_GRADES.find((g) => g.id === id) || PENCIL_GRADES[1];
   }
-  pencilColor() {
+  pencilColor(): PencilColorEntry {
     const id = this.v.pencil.color;
     return PENCIL_COLORS.find((c) => c.id === id) || PENCIL_COLORS[0];
   }
@@ -129,7 +300,7 @@ export const inkSettings = new InkSettings();
  * Pencil pressure (0…1) → width factor. Apple Pencil writing pressure sits around 0.2–0.45; a light touch
  * draws a hairline, a firm press about twice the set width. `sens` blends from even (0) to fully pressure-led.
  */
-export function pressureFactor(kind, p, sens) {
+export function pressureFactor(kind: string, p: number | null, sens: number): number {
   if (p == null) return 1;
   const q = Math.pow(Math.min(1, Math.max(0, p)), 0.8);
   // a lead hardly spreads when pressed: the pencil mostly gets darker (see pencilDensity), a little wider
@@ -139,7 +310,7 @@ export function pressureFactor(kind, p, sens) {
 }
 
 /** How much of the tooth a pencil covers: `cov` at an everyday press, a little at a light touch, all when bearing down. */
-export function pencilDensity(cov, p, sens) {
+export function pencilDensity(cov: number, p: number | null, sens: number): number {
   if (p == null) return cov;
   const q = Math.pow(Math.min(1, Math.max(0, p)), 0.8);
   return Math.min(1, cov * (1 + (0.3 + 1.6 * q - 1) * sens));
@@ -149,14 +320,14 @@ export function pencilDensity(cov, p, sens) {
  * Laid low (the Pencil's altitude under about 50°), a pencil shades with the side of its lead: 0 upright … 1 flat.
  * `alt`: radians above the page, or null when the device doesn't say.
  */
-export function tiltShade(alt) {
+export function tiltShade(alt: number | null): number {
   if (alt == null) return 0;
   const t = Math.min(1, Math.max(0, (0.9 - alt) / 0.5));
   return t * t * (3 - 2 * t);
 }
 
 /** A point's width factor (wf) and, for a pencil, its graphite cover (gf). */
-export function pointFactors(tool, p, sens, tilt = null, settings = inkSettings) {
+export function pointFactors(tool: string, p: number | null, sens: number, tilt: number | null = null, settings: InkSettings = inkSettings): { wf: number; gf: number | null } {
   const kind = TOOL_KIND[tool] || 'marker';
   const wf = pressureFactor(kind, p, sens);
   if (kind !== 'pencil') return { wf, gf: null };
@@ -165,7 +336,7 @@ export function pointFactors(tool, p, sens, tilt = null, settings = inkSettings)
 }
 
 /** A new stroke for `tool` with the current settings. */
-export function makeStroke(tool, settings = inkSettings) {
+export function makeStroke(tool: string, settings: InkSettings = inkSettings): Stroke & { wf: number[] } {
   const kind = TOOL_KIND[tool] || 'marker';
   const st = settings.get(tool);
   if (kind === 'pen') {
@@ -181,7 +352,7 @@ export function makeStroke(tool, settings = inkSettings) {
   return {
     tool,
     c: col.rgb,
-    a: round2(Math.min(1, col.a * st.opacity)),
+    a: round2(Math.min(1, col.a * (st.opacity ?? 1))),
     w: round5(BASE_W.marker * st.size),
     tip: st.tip,
     pts: [],
@@ -197,7 +368,24 @@ const WIDE = 1600;
 const FINE = 2560;
 
 export class InkLayer {
-  constructor(bookId, pageAspect, onTexture, onDirty = null) {
+  bookId: string;
+  aspect: number;
+  marks: Map<number, Stroke[]>;
+  layers: Map<number, PageLayer>;
+  fine: Set<number>;
+  finds: Map<number, FindBox[]>;
+  over: OverLayer | null;
+  undoStack: UndoOp[];
+  redoStack: UndoOp[];
+  live: LiveStroke | null;
+  saveTimers: Map<number, ReturnType<typeof setTimeout>>;
+  onTexture: ((page: number) => void) | null;
+  onDirty: ((page: number) => void) | null;
+  onLost?: (err: unknown) => void;
+  last?: { page: number; at: number };
+  _onMarksChanged: ((e: Event) => void) | null = null;
+
+  constructor(bookId: string, pageAspect: number, onTexture: ((page: number) => void) | null, onDirty: ((page: number) => void) | null = null) {
     this.bookId = bookId;
     this.aspect = pageAspect; // width / height of the page box
     this.marks = new Map(); // page → strokes[]
@@ -213,14 +401,15 @@ export class InkLayer {
     this.onDirty = onDirty; // (page) => void — a texture's pixels need drawing (at the next frame, see flush)
   }
 
-  async load() {
-    this.marks = await store.getMarks(this.bookId);
+  async load(): Promise<void> {
+    this.marks = (await store.getMarks(this.bookId)) as Map<number, Stroke[]>;
     if (typeof window !== 'undefined') {
       if (this._onMarksChanged) window.removeEventListener('helk-marks-changed', this._onMarksChanged);
-      this._onMarksChanged = async (e) => {
-        const ids = e.detail && e.detail.bookIds;
+      this._onMarksChanged = async (e: Event) => {
+        const detail = (e as CustomEvent<{ bookIds?: string[] }>).detail;
+        const ids = detail && detail.bookIds;
         if (!Array.isArray(ids) || !ids.includes(this.bookId)) return;
-        const fresh = await store.getMarks(this.bookId).catch(() => null);
+        const fresh = (await store.getMarks(this.bookId).catch(() => null)) as Map<number, Stroke[]> | null;
         if (!fresh) return;
         const touched = new Set([...this.marks.keys(), ...fresh.keys()]);
         for (const page of touched) {
@@ -243,18 +432,18 @@ export class InkLayer {
     }
   }
 
-  count() {
+  count(): number {
     let n = 0;
     for (const s of this.marks.values()) n += s.length;
     return n;
   }
 
-  pagesWithMarks() {
-    return [...this.marks.keys()].filter((p) => this.marks.get(p).length).sort((a, b) => a - b);
+  pagesWithMarks(): number[] {
+    return [...this.marks.keys()].filter((p) => (this.marks.get(p) || []).length).sort((a, b) => a - b);
   }
 
   /** Overlay texture for a page, or null when the page has no ink. */
-  texture(page) {
+  texture(page: number): THREE.CanvasTexture | null {
     const strokes = this.marks.get(page);
     const live = this.live && this.live.page === page;
     if ((!strokes || !strokes.length) && !live && !this.finds.has(page) && !(this.over && this.over.page === page)) {
@@ -274,7 +463,8 @@ export class InkLayer {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
       // read back in small pieces while writing (see flush): keep it where reading back is cheap
-      l = { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }), base: null, bctx: null, tex, dirty: true, baseDirty: true, full: true, rect: null };
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+      l = { canvas, ctx, base: null, bctx: null, tex, dirty: true, baseDirty: true, full: true, rect: null };
       this.layers.set(page, l);
       this.onDirty && this.onDirty(page);
     }
@@ -282,7 +472,7 @@ export class InkLayer {
   }
 
   /** Zoomed in on some pages: draw their marks finer, and the others' as before. */
-  sharpen(pages) {
+  sharpen(pages: Iterable<number>): void {
     this.fine = new Set(pages);
     for (const [page, l] of this.layers) {
       const w = this.fine.has(page) ? FINE : WIDE;
@@ -297,7 +487,7 @@ export class InkLayer {
   }
 
   /** The committed marks on their own, kept while someone writes on the page. */
-  keepBase(l) {
+  keepBase(l: PageLayer): void {
     if (l.base) return;
     l.base = document.createElement('canvas');
     l.base.width = l.canvas.width;
@@ -306,7 +496,7 @@ export class InkLayer {
     l.baseDirty = true;
   }
 
-  dropBase(l) {
+  dropBase(l: PageLayer): void {
     if (l.base) l.base.width = l.base.height = 1;
     l.base = null;
     l.bctx = null;
@@ -316,7 +506,7 @@ export class InkLayer {
    * Let go of the layers of pages not in `keep` (a page with marks holds a page-sized canvas and a texture, ≈ 35 MB: over
    * a long sitting they added up). The marks stay; a page shown again gets its layer back.
    */
-  evict(keep) {
+  evict(keep: Set<number>): void {
     for (const [page, l] of this.layers) {
       if ((this.live && this.live.page === page) || (this.over && this.over.page === page)) continue;
       if (keep.has(page)) {
@@ -336,7 +526,7 @@ export class InkLayer {
    * GPU (returns false to fall back to a whole upload). Before, every Pencil sample (up to 240 a second) redrew
    * the whole page and sent all of it to the GPU, several times a frame.
    */
-  flush(upload = null) {
+  flush(upload: InkUploadFn | null = null): void {
     for (const [page, l] of this.layers) {
       if (!l.dirty) continue;
       const W = l.canvas.width;
@@ -345,7 +535,7 @@ export class InkLayer {
       else {
         const x = Math.max(0, Math.floor(l.rect.x0));
         const y = Math.max(0, Math.floor(l.rect.y0));
-        const r = { x, y, w: Math.min(W, Math.ceil(l.rect.x1)) - x, h: Math.min(H, Math.ceil(l.rect.y1)) - y };
+        const r: ClipRect = { x, y, w: Math.min(W, Math.ceil(l.rect.x1)) - x, h: Math.min(H, Math.ceil(l.rect.y1)) - y };
         if (r.w > 0 && r.h > 0) {
           this.redrawRect(page, l, r);
           if (!upload || !upload(l.tex, l.canvas, r)) l.tex.needsUpdate = true;
@@ -358,7 +548,7 @@ export class InkLayer {
   }
 
   /** Redraw one rectangle of a page's layer: the committed marks under it, and the stroke being written. */
-  redrawRect(page, l, r) {
+  redrawRect(page: number, l: PageLayer, r: ClipRect): void {
     const { ctx, canvas, base } = l;
     if (!base) return this.redraw(page);
     ctx.save();
@@ -373,17 +563,17 @@ export class InkLayer {
   }
 
   /** The stroke being written, with the points the Pencil is predicted to reach next drawn on (not kept). */
-  liveForDrawing() {
-    const L = this.live;
+  liveForDrawing(): Stroke {
+    const L = this.live!;
     if (!L.pred || !L.pred.length) return L.stroke;
     const { wf, gf } = L.stroke;
-    const more = (a) => a.concat(L.pred.filter((_, i) => i % 2 === 0).map(() => a[a.length - 1] ?? 1));
+    const more = <T>(a: T[]): T[] => a.concat(L.pred!.filter((_, i) => i % 2 === 0).map(() => a[a.length - 1] ?? (1 as unknown as T)));
     return { ...L.stroke, pts: L.stroke.pts.concat(L.pred), wf: more(wf), gf: gf ? more(gf) : gf };
   }
 
   /** The rectangle (canvas px) a piece of the live stroke covers, from point index i (in pts) on. */
-  liveRect(from) {
-    const L = this.live;
+  liveRect(from: number): BoxRect | null {
+    const L = this.live!;
     const l = this.layers.get(L.page);
     if (!l) return null;
     const W = l.canvas.width;
@@ -406,8 +596,8 @@ export class InkLayer {
   }
 
   /** Mark part of the live stroke for redrawing (and whatever the last prediction covered). */
-  touchLive(from) {
-    const L = this.live;
+  touchLive(from: number): void {
+    const L = this.live!;
     const l = this.layers.get(L.page);
     if (!l) return this.invalidate(L.page, false);
     let r = this.liveRect(from);
@@ -420,13 +610,13 @@ export class InkLayer {
   }
 
   /** Where the Pencil is predicted to be next ([u, v, …]; empty when the browser doesn't say). */
-  predict(pts) {
+  predict(pts: number[]): void {
     if (!this.live) return;
     this.live.pred = pts.length ? pts.slice(0, 6) : null;
     this.touchLive(this.live.stroke.pts.length - 2);
   }
 
-  redraw(page) {
+  redraw(page: number): void {
     const l = this.layers.get(page);
     if (!l) return;
     const { ctx, canvas } = l;
@@ -434,12 +624,12 @@ export class InkLayer {
     const H = canvas.height;
     const live = this.live && this.live.page === page;
     if (live || (this.over && this.over.page === page)) this.keepBase(l);
-    const all = (x) => {
+    const all = (x: CanvasRenderingContext2D) => {
       x.clearRect(0, 0, W, H);
       drawFinds(x, this.finds.get(page), W, H);
       for (const s of this.marks.get(page) || []) drawStroke(x, s, W, H);
     };
-    if (l.base) {
+    if (l.base && l.bctx) {
       if (l.baseDirty) all(l.bctx);
       ctx.clearRect(0, 0, W, H);
       ctx.drawImage(l.base, 0, 0);
@@ -455,7 +645,7 @@ export class InkLayer {
    * `strokes`: the committed marks changed (a texture may appear or go: the reader is told). Otherwise only the
    * live stroke moved, and its pixels are drawn at the next frame.
    */
-  invalidate(page, strokes = true) {
+  invalidate(page: number, strokes = true): void {
     const l = this.layers.get(page);
     if (l) {
       l.dirty = true;
@@ -467,25 +657,25 @@ export class InkLayer {
   }
 
   // -------------------------------------------------------------- words found, picked up, highlighted (words.js)
-  setFinds(finds) {
+  setFinds(finds: Map<number, FindBox[]>): void {
     const was = this.finds;
-    const say = (f) => (f ? f.map((b) => `${b.x0.toFixed(4)},${b.y0.toFixed(4)},${b.on ? 1 : 0}`).join('|') : '');
+    const say = (f: FindBox[] | undefined) => (f ? f.map((b) => `${b.x0.toFixed(4)},${b.y0.toFixed(4)},${b.on ? 1 : 0}`).join('|') : '');
     this.finds = finds;
     for (const page of new Set([...was.keys(), ...finds.keys()])) if (say(was.get(page)) !== say(finds.get(page))) this.invalidate(page);
   }
 
   /** What lies over a page's marks for now: { page, wash, ends, strokes }, or null. Only where it changed is redrawn. */
-  setOver(over) {
+  setOver(over: OverLayer | null): void {
     const was = this.over;
     this.over = over;
-    const box = over && overBox(over, this.aspect);
+    const box = over ? overBox(over, this.aspect) : null;
     if (over) over.box = box;
     if (was && (!over || was.page !== over.page)) {
       const l = this.layers.get(was.page);
       if (l && !this.writing(was.page)) this.dropBase(l);
       this.invalidate(was.page);
     }
-    if (!over) return;
+    if (!over || !box) return;
     const l = this.layers.get(over.page);
     if (!l || !l.base) {
       if (l) l.baseDirty = true;
@@ -494,23 +684,23 @@ export class InkLayer {
     }
     const W = l.canvas.width;
     const H = l.canvas.height;
-    const px = (b) => ({ x0: b.x0 * W - 6, x1: b.x1 * W + 6, y0: b.y0 * H - 6, y1: b.y1 * H + 6 });
+    const px = (b: BoxRect): BoxRect => ({ x0: b.x0 * W - 6, x1: b.x1 * W + 6, y0: b.y0 * H - 6, y1: b.y1 * H + 6 });
     let r = px(box);
-    if (was && was.page === over.page) r = unionRect(r, px(was.box));
+    if (was && was.page === over.page && was.box) r = unionRect(r, px(was.box));
     l.rect = l.rect ? unionRect(l.rect, r) : r;
     l.dirty = true;
     this.onDirty && this.onDirty(over.page);
   }
 
-  drawOver(page, ctx, W, H) {
+  drawOver(page: number, ctx: CanvasRenderingContext2D, W: number, H: number): void {
     const o = this.over;
     if (!o || o.page !== page) return;
     for (const s of o.strokes || []) drawStroke(ctx, s, W, H);
-    if (o.wash) drawWash(ctx, o.wash, o.ends, W, H);
+    if (o.wash) drawWash(ctx, o.wash, o.ends || null, W, H);
   }
 
   /** Several strokes at once: one thing to undo. */
-  addStrokes(page, strokes) {
+  addStrokes(page: number, strokes: Stroke[]): void {
     if (!strokes.length) return;
     this.marks.set(page, (this.marks.get(page) || []).concat(strokes));
     this.did({ type: 'add', page, strokes });
@@ -521,12 +711,12 @@ export class InkLayer {
 
   // -------------------------------------------------------------- drawing
   /** Is someone writing on this page (or was, until a moment ago)? */
-  writing(page) {
+  writing(page: number): boolean {
     return !!this.last && this.last.page === page && performance.now() - this.last.at < 20000;
   }
 
   /** p: pen pressure 0…1, or null for fingers and mice (even weight); tilt: the Pencil's altitude (radians) or null. */
-  begin(page, tool, u, v, p = null, tilt = null) {
+  begin(page: number, tool: string, u: number, v: number, p: number | null = null, tilt: number | null = null): void {
     const stroke = makeStroke(tool);
     const kind = TOOL_KIND[tool] || 'marker';
     const st = inkSettings.get(tool);
@@ -534,7 +724,7 @@ export class InkLayer {
       page,
       stroke,
       kind,
-      sens: p == null ? 0 : st.pressure,
+      sens: p == null ? 0 : st.pressure || 0,
       k: st.smooth || 0,
       su: u,
       sv: v,
@@ -548,7 +738,7 @@ export class InkLayer {
     const l = this.layers.get(page);
     if (l && !l.base) {
       this.keepBase(l);
-      if (!l.dirty) {
+      if (!l.dirty && l.bctx) {
         l.bctx.drawImage(l.canvas, 0, 0); // (what is there already is the marks so far)
         l.baseDirty = false;
       }
@@ -557,17 +747,17 @@ export class InkLayer {
     if (!l) this.invalidate(page, false); // a page's first ink: the reader gives it a texture
   }
 
-  push(u, v, p, tilt = null) {
-    const L = this.live;
+  push(u: number, v: number, p: number | null, tilt: number | null = null): void {
+    const L = this.live!;
     const f = pointFactors(L.stroke.tool, p, L.sens, tilt);
     L.stroke.pts.push(round4(u), round4(v));
     L.stroke.wf.push(round2(f.wf));
-    if (L.stroke.gf) L.stroke.gf.push(round2(f.gf));
+    if (L.stroke.gf) L.stroke.gf.push(f.gf == null ? null : round2(f.gf));
     // the new segment (from the previous point) is what needs drawing
     if (this.layers.get(L.page)) this.touchLive(L.stroke.pts.length - 4);
   }
 
-  extend(u, v, p = null, tilt = null) {
+  extend(u: number, v: number, p: number | null = null, tilt: number | null = null): void {
     const L = this.live;
     if (!L) return;
     L.ru = u;
@@ -585,9 +775,9 @@ export class InkLayer {
     if (du * du + dv * dv < 0.0011 * 0.0011) {
       // too close for a new point, but let the pressure through (pressing harder in place)
       if (p != null) {
-        const f = pointFactors(L.stroke.tool, L.sp, L.sens, L.st);
-        L.stroke.wf[L.stroke.wf.length - 1] = round2(f.wf);
-        if (L.stroke.gf) L.stroke.gf[L.stroke.gf.length - 1] = round2(f.gf);
+        const pf = pointFactors(L.stroke.tool, L.sp, L.sens, L.st);
+        L.stroke.wf[L.stroke.wf.length - 1] = round2(pf.wf);
+        if (L.stroke.gf) L.stroke.gf[L.stroke.gf.length - 1] = pf.gf == null ? null : round2(pf.gf);
         this.touchLive(L.stroke.pts.length - 2);
       }
       return;
@@ -595,7 +785,7 @@ export class InkLayer {
     this.push(L.su, L.sv, L.sp, L.st);
   }
 
-  end() {
+  end(): void {
     const L = this.live;
     if (!L) return;
     L.pred = null; // the predicted points were only for show
@@ -620,7 +810,7 @@ export class InkLayer {
     // at each stroke grows slow with a well-pencilled page); undo and the eraser still rebuild
     const l = this.layers.get(page);
     this.last = { page, at: performance.now() };
-    if (l && l.base && !l.baseDirty) {
+    if (l && l.base && !l.baseDirty && l.bctx) {
       drawStroke(l.bctx, stroke, l.base.width, l.base.height);
       l.dirty = true;
       l.full = true;
@@ -629,7 +819,7 @@ export class InkLayer {
     this.save(page);
   }
 
-  cancel() {
+  cancel(): void {
     if (!this.live) return;
     const p = this.live.page;
     this.live = null;
@@ -637,12 +827,12 @@ export class InkLayer {
   }
 
   /** Remove every stroke touched by an eraser at (u, v). Returns the number removed. */
-  eraseAt(page, u, v, radius = 0.018 * inkSettings.get('eraser').size) {
+  eraseAt(page: number, u: number, v: number, radius = 0.018 * inkSettings.get('eraser').size): number {
     const list = this.marks.get(page);
     if (!list || !list.length) return 0;
     const a = this.aspect;
-    const keep = [];
-    const gone = [];
+    const keep: Stroke[] = [];
+    const gone: Stroke[] = [];
     for (const s of list) {
       if (hitStroke(s, u, v / a, radius + (s.w * maxOf(s.wf)) / 2, a)) {
         gone.push(s);
@@ -658,7 +848,7 @@ export class InkLayer {
     return removed;
   }
 
-  clearPage(page) {
+  clearPage(page: number): void {
     const list = this.marks.get(page);
     if (!list || !list.length) return;
     this.did({ type: 'remove', page, strokes: list });
@@ -668,20 +858,20 @@ export class InkLayer {
   }
 
   /** Something was done that can be undone. */
-  did(op) {
+  did(op: UndoOp): void {
     this.undoStack.push(op);
     this.redoStack.length = 0;
   }
 
-  undo() {
+  undo(): number | null {
     return this.redoOrUndo(this.undoStack, this.redoStack, 'add');
   }
-  redo() {
+  redo(): number | null {
     return this.redoOrUndo(this.redoStack, this.undoStack, 'remove');
   }
 
   /** Take back the last of `from` (`take`: which kind loses its strokes by it). The page it was on, or null. */
-  redoOrUndo(from, to, take) {
+  redoOrUndo(from: UndoOp[], to: UndoOp[], take: UndoOp['type']): number | null {
     const op = from.pop();
     if (!op) return null;
     to.push(op);
@@ -694,29 +884,29 @@ export class InkLayer {
   }
 
   /** Saved after a short pause, not between two strokes of a word; at once if the app is already out of sight. */
-  save(page) {
+  save(page: number): void {
     clearTimeout(this.saveTimers.get(page));
     this.saveTimers.set(page, setTimeout(() => this.put(page), 350));
     if (document.hidden) this.saveNow();
   }
 
-  put(page) {
+  put(page: number): void {
     this.saveTimers.delete(page);
-    store.putMarks(this.bookId, page, this.marks.get(page) || []).catch((e) => {
+    store.putMarks(this.bookId, page, this.marks.get(page) || []).catch((e: unknown) => {
       console.warn('save marks', e);
       this.onLost && this.onLost(e);
     });
   }
 
   /** Whatever is waiting to be saved, now. */
-  saveNow() {
+  saveNow(): void {
     for (const [page, t] of [...this.saveTimers]) {
       clearTimeout(t);
       this.put(page);
     }
   }
 
-  dispose() {
+  dispose(): void {
     if (this._onMarksChanged && typeof window !== 'undefined') {
       window.removeEventListener('helk-marks-changed', this._onMarksChanged);
       this._onMarksChanged = null;
@@ -733,7 +923,7 @@ const FOUND = 'rgba(255, 148, 38, 0.86)'; // the one you are at
 const PICKED = 'rgba(134, 178, 232, 0.55)';
 const HANDLE = 'rgba(34, 92, 176, 0.96)';
 
-function drawFinds(ctx, finds, W, H) {
+function drawFinds(ctx: CanvasRenderingContext2D, finds: FindBox[] | undefined, W: number, H: number): void {
   if (!finds) return;
   for (const f of finds) {
     const h = (f.y1 - f.y0) * H;
@@ -745,7 +935,7 @@ function drawFinds(ctx, finds, W, H) {
 }
 
 /** Where a picked-up piece begins and ends stand a stem and a dot to take hold of. */
-function drawWash(ctx, wash, ends, W, H) {
+function drawWash(ctx: CanvasRenderingContext2D, wash: WashBox[], ends: WashEnd[] | null, W: number, H: number): void {
   ctx.fillStyle = PICKED;
   ctx.beginPath();
   for (const b of wash) ctx.rect(b.x0 * W, b.y0 * H, (b.x1 - b.x0) * W, (b.y1 - b.y0) * H);
@@ -765,16 +955,18 @@ function drawWash(ctx, wash, ends, W, H) {
     }
     const h = (e.y1 - e.y0) * H;
     const w = Math.max(2.5, 0.09 * h);
-    ctx.fillRect(e.x * W - w / 2, e.y0 * H, w, h);
+    ctx.fillRect((e.x ?? 0) * W - w / 2, e.y0 * H, w, h);
     ctx.beginPath();
-    ctx.arc(e.x * W, k ? e.y1 * H + 0.16 * h : e.y0 * H - 0.16 * h, Math.max(5, 0.24 * h), 0, Math.PI * 2);
+    ctx.arc((e.x ?? 0) * W, k ? e.y1 * H + 0.16 * h : e.y0 * H - 0.16 * h, Math.max(5, 0.24 * h), 0, Math.PI * 2);
     ctx.fill();
   });
 }
 
-function overBox(o, aspect) {
-  let r = null;
-  const add = (b) => (r = r ? unionRect(r, b) : b);
+function overBox(o: OverLayer, aspect: number): BoxRect {
+  let r: BoxRect | null = null;
+  const add = (b: BoxRect) => {
+    r = r ? unionRect(r, b) : b;
+  };
   for (const b of o.wash || []) {
     const h = b.line && b.line.down ? 1.3 * b.line.h : b.y1 - b.y0;
     add({ x0: b.x0 - h, x1: b.x1 + h, y0: b.y0 - 0.6 * h, y1: b.y1 + 0.6 * h });
@@ -784,19 +976,19 @@ function overBox(o, aspect) {
   return r || { x0: 0, x1: 0, y0: 0, y1: 0 };
 }
 
-function round2(x) {
+function round2(x: number): number {
   return Math.round(x * 100) / 100;
 }
-function round4(x) {
+function round4(x: number): number {
   return Math.round(x * 10000) / 10000;
 }
-function round5(x) {
+function round5(x: number): number {
   return Math.round(x * 100000) / 100000;
 }
-function unionRect(a, b) {
+function unionRect(a: BoxRect, b: BoxRect): BoxRect {
   return { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 }
-function maxOf(a) {
+function maxOf(a: number[] | undefined): number {
   if (!a || !a.length) return 1;
   let m = 0;
   for (const x of a) if (x > m) m = x;
@@ -805,14 +997,14 @@ function maxOf(a) {
 
 // ------------------------------------------------------------------ geometry
 /** Colour, alpha and tip of a stroke (falling back to the old fixed inks). */
-export function strokeLook(s) {
+export function strokeLook(s: Stroke): StrokeLook {
   const legacy = INKS[s.tool] || INKS.yellow;
   return {
     rgb: s.c || legacy.rgb,
     alpha: s.a ?? legacy.alpha,
     tip: s.tip || 'round',
     kind: TOOL_KIND[s.tool] || 'marker',
-    cover: s.gf && s.gf.length ? s.gf.reduce((a, b) => a + b, 0) / s.gf.length : 1, // a pencil's average grain, for flat fills
+    cover: s.gf && s.gf.length ? s.gf.reduce<number>((a, b) => a + (b ?? 0), 0) / s.gf.length : 1, // a pencil's average grain, for flat fills
   };
 }
 
@@ -824,22 +1016,22 @@ const NIB_THIN = 0.2; // nib thickness / nib length
  * strokes have always been drawn), each split into short pieces, with interpolated half-widths (rs) and, for a
  * pencil, graphite cover (ds).
  */
-function strokePath(s, W, H) {
+function strokePath(s: Stroke, W: number, H: number): { xs: number[]; ys: number[]; rs: number[]; ds: number[] } {
   const p = s.pts;
   const n = p.length / 2;
   const wf = s.wf;
   const gf = s.gf;
   const r0 = Math.max(s.w * W, 0.9) / 2;
-  const X = (i) => p[2 * i] * W;
-  const Y = (i) => p[2 * i + 1] * H;
-  const R = (i) => r0 * (wf && wf[i] != null ? wf[i] : 1);
-  const D = (i) => (gf && gf[i] != null ? gf[i] : 1);
+  const X = (i: number) => p[2 * i] * W;
+  const Y = (i: number) => p[2 * i + 1] * H;
+  const R = (i: number) => r0 * (wf && wf[i] != null ? wf[i] : 1);
+  const D = (i: number) => (gf && gf[i] != null ? gf[i]! : 1);
   const xs = [X(0)];
   const ys = [Y(0)];
   const rs = [R(0)];
   const ds = [D(0)];
   if (n === 1) return { xs, ys, rs, ds };
-  const quad = (ax, ay, ar, ad, i, bx, by, br, bd) => {
+  const quad = (ax: number, ay: number, ar: number, ad: number, i: number, bx: number, by: number, br: number, bd: number) => {
     const cx = X(i);
     const cy = Y(i);
     const cr = R(i);
@@ -886,7 +1078,7 @@ function strokePath(s, W, H) {
   return { xs, ys, rs, ds };
 }
 
-function signedArea(poly) {
+function signedArea(poly: number[]): number {
   let a = 0;
   for (let i = 0, n = poly.length; i < n; i += 2) {
     const j = (i + 2) % n;
@@ -894,10 +1086,10 @@ function signedArea(poly) {
   }
   return a / 2;
 }
-function orient(poly) {
+function orient(poly: number[]): number[] {
   // every piece wound the same way, so the nonzero fill is their union
   if (signedArea(poly) < 0) {
-    const out = new Array(poly.length);
+    const out = new Array<number>(poly.length);
     for (let i = 0, n = poly.length / 2; i < n; i++) {
       out[2 * i] = poly[2 * (n - 1 - i)];
       out[2 * i + 1] = poly[2 * (n - 1 - i) + 1];
@@ -906,12 +1098,12 @@ function orient(poly) {
   }
   return poly;
 }
-function arcSteps(r) {
+function arcSteps(r: number): number {
   return Math.max(2, Math.min(9, Math.ceil(Math.sqrt(r) * 2.2)));
 }
-function circlePoly(x, y, r) {
+function circlePoly(x: number, y: number, r: number): number[] {
   const n = arcSteps(r) * 2 + 2;
-  const out = [];
+  const out: number[] = [];
   for (let k = 0; k < n; k++) {
     const a = (k / n) * Math.PI * 2;
     out.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
@@ -919,13 +1111,13 @@ function circlePoly(x, y, r) {
   return out;
 }
 /** Hull of two discs: half a circle round each end joined by straight sides. */
-function capsulePoly(ax, ay, ar, bx, by, br) {
+function capsulePoly(ax: number, ay: number, ar: number, bx: number, by: number, br: number): number[] {
   const dx = bx - ax;
   const dy = by - ay;
   const L = Math.hypot(dx, dy);
   if (L + Math.min(ar, br) <= Math.max(ar, br) + 1e-6) return ar > br ? circlePoly(ax, ay, ar) : circlePoly(bx, by, br);
   const ang = Math.atan2(dy, dx);
-  const out = [];
+  const out: number[] = [];
   const sb = arcSteps(br);
   for (let k = 0; k <= sb; k++) {
     const a = ang - Math.PI / 2 + (k / sb) * Math.PI;
@@ -938,16 +1130,17 @@ function capsulePoly(ax, ay, ar, bx, by, br) {
   }
   return out;
 }
+type Pt2 = [number, number];
 /** Convex hull (monotone chain) of a handful of points, as a flat array. */
-function hull(pts) {
+function hull(pts: Pt2[]): number[] {
   pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo = [];
+  const cross = (o: Pt2, a: Pt2, b: Pt2) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: Pt2[] = [];
   for (const q of pts) {
     while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop();
     lo.push(q);
   }
-  const up = [];
+  const up: Pt2[] = [];
   for (let i = pts.length - 1; i >= 0; i--) {
     const q = pts[i];
     while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop();
@@ -955,11 +1148,11 @@ function hull(pts) {
   }
   lo.pop();
   up.pop();
-  const out = [];
+  const out: number[] = [];
   for (const q of lo.concat(up)) out.push(q[0], q[1]);
   return out;
 }
-function nibCorners(x, y, r, angle) {
+function nibCorners(x: number, y: number, r: number, angle: number): Pt2[] {
   const ex = Math.cos(angle) * r;
   const ey = Math.sin(angle) * r;
   const tx = -ey * NIB_THIN;
@@ -973,10 +1166,10 @@ function nibCorners(x, y, r, angle) {
 }
 
 /** The stroke as polygons (flat [x, y, …] arrays in a W×H box), all wound the same way. */
-export function strokePolygons(s, W, H) {
+export function strokePolygons(s: Stroke, W: number, H: number): number[][] {
   const { xs, ys, rs } = strokePath(s, W, H);
   const tip = strokeLook(s).tip;
-  const polys = [];
+  const polys: number[][] = [];
   const n = xs.length;
   if (tip === 'chisel' || tip === 'across') {
     const angle = tip === 'chisel' ? NIB_ANGLE : NIB_ANGLE + Math.PI / 2; // (across: down a column of Chinese)
@@ -990,11 +1183,12 @@ export function strokePolygons(s, W, H) {
 }
 
 /** Draw a stroke into a 2D context. `clip` ({ x, y, w, h }): only this part is wanted (a pencil draws less). */
-export function drawStroke(ctx, s, W, H, clip = null) {
-  const look = strokeLook(s);
-  if (!s.pts || s.pts.length < 2) return;
-  if (look.kind === 'pencil') return drawGraphite(ctx, s, look, W, H, clip);
-  const polys = strokePolygons(s, W, H);
+export function drawStroke(ctx: CanvasRenderingContext2D, s: DrawableStroke, W: number, H: number, clip: ClipRect | null = null): void {
+  const stroke = s as Stroke;
+  const look = strokeLook(stroke);
+  if (!stroke.pts || stroke.pts.length < 2) return;
+  if (look.kind === 'pencil') return drawGraphite(ctx, stroke, look, W, H, clip);
+  const polys = strokePolygons(stroke, W, H);
   ctx.save();
   ctx.globalAlpha = look.alpha;
   ctx.fillStyle = `rgb(${look.rgb.join(',')})`;
@@ -1018,10 +1212,10 @@ const FRAY = [
   { r: 1.4, d: 0.34 },
   { r: 1, d: 1 },
 ];
-let scratch = null;
-let sctx = null;
+let scratch: HTMLCanvasElement | null = null;
+let sctx: CanvasRenderingContext2D | null = null;
 
-function scratchFor(w, h) {
+function scratchFor(w: number, h: number): CanvasRenderingContext2D {
   if (!scratch) {
     scratch = document.createElement('canvas');
     scratch.width = scratch.height = 64;
@@ -1031,10 +1225,10 @@ function scratchFor(w, h) {
     scratch.width = Math.max(scratch.width, Math.ceil(w / 64) * 64);
     scratch.height = Math.max(scratch.height, Math.ceil(h / 64) * 64);
   }
-  return sctx;
+  return sctx!;
 }
 
-function drawGraphite(ctx, s, look, W, H, clip) {
+function drawGraphite(ctx: CanvasRenderingContext2D, s: Stroke, look: StrokeLook, W: number, H: number, clip: ClipRect | null): void {
   const { xs, ys, rs, ds } = strokePath(s, W, H);
   const n = xs.length;
   const fr = FRAY[0].r;
@@ -1071,10 +1265,10 @@ function drawGraphite(ctx, s, look, W, H, clip) {
   g.fillRect(0, 0, bw, bh);
   g.globalCompositeOperation = 'lighten';
   g.setTransform(1, 0, 0, 1, -x0, -y0);
-  const step = (d) => Math.min(COVER_STEPS, Math.round(d * COVER_STEPS));
+  const step = (d: number) => Math.min(COVER_STEPS, Math.round(d * COVER_STEPS));
   for (const pass of FRAY) {
-    const bins = [];
-    const add = (k, poly) => {
+    const bins: number[][][] = [];
+    const add = (k: number, poly: number[]) => {
       if (k > 0) (bins[k] || (bins[k] = [])).push(orient(poly));
     };
     if (n === 1) add(step(ds[0] * pass.d), circlePoly(xs[0], ys[0], rs[0] * pass.r));
@@ -1113,11 +1307,11 @@ function drawGraphite(ctx, s, look, W, H, clip) {
   g.putImageData(img, 0, 0);
   ctx.save();
   ctx.globalAlpha = look.alpha;
-  ctx.drawImage(scratch, 0, 0, bw, bh, x0, y0, bw, bh);
+  ctx.drawImage(scratch!, 0, 0, bw, bh, x0, y0, bw, bh);
   ctx.restore();
 }
 
-function hitStroke(s, u, vy, r, aspect) {
+function hitStroke(s: Stroke, u: number, vy: number, r: number, aspect: number): boolean {
   const p = s.pts;
   const r2 = r * r;
   for (let i = 0; i < p.length; i += 2) {

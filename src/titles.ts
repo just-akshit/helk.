@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { clamp, lerp, smoothDamp, smoothstep } from './anim.ts';
-import { SHELF_Z } from './shelf.js';
+import { SHELF_Z } from './shelf.ts';
 import { roomLight } from './roomlight.ts';
 
 const FACES = '"Folio Display", "Folio Serif", Georgia, serif';

@@ -5,7 +5,7 @@ import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob, TONE_
 import { NUMS, pdfNames } from './text.ts';
 import { chooseLook } from './textures.ts';
 import { bookDims } from './book3d.ts';
-import { strokePolygons, strokeLook } from './ink.js';
+import { strokePolygons, strokeLook } from './ink.ts';
 import { fromFor, realPage, startOf } from './leaves.ts';
 import { readsLeft, turnAround, type DirectionDocument, type TurnMeta } from './turned.ts';
 import * as store from './store.ts';

@@ -8,14 +8,15 @@ import { NARC, STATIONS } from './block.ts';
 import { BookLight } from './booklight.ts';
 import { seedOf } from './years.ts';
 import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.ts';
+import type { BookPaperUniforms, OpenBookMaterials } from './bookmats.ts';
 import { bindingKind, bindingMaps } from './binding.ts';
-import { firstInside, leavesOf, moved, onRight, pageOf, pagesAt, spreadOf, startOf } from './leaves.ts';
-import { FLAG, flagsOf, makeFlagMesh, flagMatrix, flagScreenBox, pickBox } from './markers.ts';
+import { firstInside, leavesOf, moved, onRight, pagesAt, spreadOf, startOf } from './leaves.ts';
+import { FLAG, flagsOf, makeFlagMesh, flagMatrix, flagScreenBox, pickBox, type Flag, type FlagBox } from './markers.ts';
 import { PageTextures } from './pagetex.ts';
 import { Painter } from './painter.ts';
-import { applyPaper } from './paper.ts';
-import { InkLayer } from './ink.js';
-import { openBookPdf, renderQueue, readOutline } from './pdfdoc.ts';
+import { applyPaper, type PaperUniforms } from './paper.ts';
+import { InkLayer, type ClipRect } from './ink.ts';
+import { openBookPdf, renderQueue, readOutline, type OutlineEntry, type PdfDocument } from './pdfdoc.ts';
 import * as pagestore from './pagestore.ts';
 import { canvasTexture, standInPage } from './textures.ts';
 import * as store from './store.ts';
@@ -28,6 +29,7 @@ import { View } from './reader-view.ts';
 import { Words } from './words.ts';
 import { Thumbs } from './thumbs.ts';
 import { clamp, lerp, seg, easeInOutCubic, easeOutCubic, easeInOutSine, smoothDamp, smoothstep } from './anim.ts';
+import type { BookDimsLike, PaperResultLike, ShelfBookMeta, ShelfEntry, ShelfAppHost } from './shelf.ts';
 
 // (s) A book opens a few leaves short of your place, as a hand opens it; those last ones fall over after the cover.
 const UP = new THREE.Vector3(0, 1, 0);
@@ -38,20 +40,343 @@ const CLOSE = { swing: 0.6, travelAt: 0.24, travel: 0.8, settleAt: 0.97, settle:
  * How deep a book's pages dive into the fold (BlockShape; 1: as deep as they like). Printed close to the spine, as a tightly
  * cropped scan is, it opens nearly flat, or its first letters would go round the bend. `inner`: pdfdoc.innerMargin.
  */
-const diveFor = (inner) => lerp(0.2, 1, smoothstep(0.05, 0.09, inner ?? 1));
+const diveFor = (inner: number | null | undefined): number => lerp(0.2, 1, smoothstep(0.05, 0.09, inner ?? 1));
 
-function pose() {
+export interface Pose {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  scale: number;
+}
+
+function pose(): Pose {
   return { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scale: 1 };
 }
-function blendPose(out, a, b, t) {
+function blendPose(out: Pose, a: Pose, b: Pose, t: number): Pose {
   out.pos.copy(a.pos).lerp(b.pos, t);
   out.quat.copy(a.quat).slerp(b.quat, t);
   out.scale = lerp(a.scale, b.scale, t);
   return out;
 }
 
+export interface NearSpot {
+  page?: number;
+  u: number;
+  v: number;
+  cm: number;
+  s: number;
+  side: number;
+}
+
+export interface FingerPlace {
+  s: number;
+  side: number;
+  spot?: NearSpot | null;
+}
+
+export interface ReaderBookMeta extends ShelfBookMeta {
+  spread?: number;
+  side?: number;
+  back?: FingerPlace | null;
+  near?: { page: number; u: number; v: number; cm: number } | null;
+  inner?: number | null;
+  size: number;
+  openedAt?: number;
+  fileSha256?: string;
+  fileEncSha256?: string;
+}
+
+export interface LeafFlight {
+  mode?: string;
+  goal?: number;
+  t?: number;
+  [key: string]: unknown;
+}
+
+export interface FanState {
+  s1: number;
+  kMin: number;
+  kMax: number;
+  jump: { stop(): void };
+}
+
+export interface OpenBookModelLike {
+  group: THREE.Group;
+  mats: OpenBookMaterials;
+  shape: {
+    hL: number;
+    hR: number;
+    side: { h: number }[];
+    at(sd: number, from: number, x: number, out: { x?: number; z?: number; a?: number }): void;
+  };
+  hL: number;
+  hR: number;
+  hurt?: { wear: number; seed: number };
+  shade: { on: boolean };
+  job: unknown;
+  use(d: BookDimsLike, opts: Record<string, unknown>): void;
+  dress(opts: unknown): void;
+  relight(now?: boolean): void;
+  lightPages(): void;
+  lightStill(hL: number, hR: number): void;
+  work(ms: number): boolean;
+  setRig(rig: unknown): void;
+  fly(renderer: THREE.WebGLRenderer, sheets: unknown[]): void;
+}
+
+export interface LeafLike {
+  mesh: THREE.Mesh;
+  geometry: THREE.BufferGeometry;
+  restMat: THREE.Material[];
+  airMat: THREE.Material[];
+  P: Float32Array;
+  k: number;
+  past: unknown;
+  u: {
+    leafTint: { value: THREE.Color };
+    paperSeed: { value: THREE.Vector2 };
+  };
+  setPast(past: unknown, cockleK: number): void;
+}
+
+export interface PageRecord {
+  tex?: THREE.Texture | null;
+  [key: string]: unknown;
+}
+
+export interface ReaderHover {
+  side: number;
+  amount: number;
+  v: { v: number };
+  target: number;
+  gu: number;
+  gv: number;
+  su: number;
+  sv: number;
+}
+
+export interface ReaderAppHost extends ShelfAppHost {
+  renderer: THREE.WebGLRenderer;
+  clock: number;
+  stepping?: boolean;
+  livingWear: boolean;
+  palette: {
+    under(u: Record<string, { value: unknown }>): void;
+  };
+  lighting: {
+    at: number;
+    slots?: ({ active?: boolean; far?: boolean; cone?: boolean; feet?: THREE.Vector3[]; foot: number; there: number } | null)[];
+  };
+  shelf: {
+    openGap: number;
+    openGapWidth: number;
+    hiddenEntry: ShelfEntry | null;
+    buildModel(e: ShelfEntry): void;
+    ensureCover(e: ShelfEntry): void;
+    syncMarkers(e: ShelfEntry): void;
+    syncPaper(e: ShelfEntry, pr?: PaperResultLike): void;
+    entries: ShelfEntry[];
+    selected: number;
+  };
+  stage: NonNullable<ShelfAppHost['stage']> & {
+    strength: number;
+  };
+  shared: ShelfAppHost['shared'] & {
+    paper: {
+      u: BookPaperUniforms;
+      cockle: { texture: THREE.Texture };
+      use(type: string): void;
+      years: {
+        scuff(): void;
+        take(k: number, past: unknown, r: PaperResultLike, soil: number, quick: boolean): unknown;
+        release(was: unknown): void;
+        ready(k: number, past: unknown, r: PaperResultLike, soil: number): boolean;
+      };
+    };
+    edges: THREE.Texture;
+  };
+  magnifier: { enabled: boolean };
+  peek?: { where: string; flag: Flag } | null;
+  ui: {
+    toast(msg: string, ms?: number): void;
+    setReading(open: boolean, reader: Reader): void;
+    onOutline?: ((o: OutlineEntry[] | null) => void) | null;
+    pokeChrome(): void;
+    onOpened?: (() => void) | null;
+    placePicked(): void;
+    setFinger(label: string | null): void;
+    toggleInkPop(show: boolean): void;
+    updateReaderBar(state: Record<string, unknown>): void;
+    copyPicked(): void;
+  };
+  canvas: HTMLCanvasElement;
+  toggleMagnifier(): void;
+  clearPeek(): void;
+  arrange(selectId?: string | null): void;
+  handled(meta: ReaderBookMeta, k: number): boolean;
+  livedWear(meta: ReaderBookMeta): number;
+  noteTurn(meta: ReaderBookMeta, k: number): void;
+  onReaderClosed?: (entry: ShelfEntry) => void;
+}
+
 export class Reader {
-  constructor(app) {
+  app: ReaderAppHost;
+  root: THREE.Group;
+  penUpAt: number;
+  pool: LeafLike[];
+  leafOf: Map<number, LeafLike>;
+  flights: LeafFlight[];
+  lifted: LeafLike | null;
+  fan: FanState | null;
+  sheets: unknown[];
+  airSheets: unknown[];
+  light: BookLight;
+  lightFrame: THREE.Object3D;
+  active: boolean;
+  phase: 'opening' | 'reading' | 'closing' | null;
+  tool: string | null;
+  zoom: number;
+  zoomTarget: number;
+  zoomV: { v: number };
+  pan: THREE.Vector2;
+  panTarget: THREE.Vector2;
+  panVX: { v: number };
+  panVY: { v: number };
+  pointers: Map<number, unknown>;
+  gesture: { quiet?: boolean; [key: string]: unknown } | null;
+  hover: ReaderHover;
+  raycaster: THREE.Raycaster;
+  lastTap: { t: number; x: number; y: number };
+  poses: { a: Pose; b: Pose; c: Pose; out: Pose; from: Pose };
+
+  model!: OpenBookModelLike;
+  carrier!: PageTextures;
+  leafGroup!: THREE.Group;
+  ends: LeafLike[] = [];
+  entry: ShelfEntry | null = null;
+  meta!: ReaderBookMeta;
+  d!: BookDimsLike;
+  tl = 0;
+  nearSpot: NearSpot | null = null;
+  finger: FingerPlace | null = null;
+  jumpLanded: number | null = null;
+  s = 0;
+  sTarget = 0;
+  side = 0;
+  pages: Map<number, PageRecord> = new Map();
+  doc: PdfDocument | null = null;
+  docs: PdfDocument[] = [];
+  painters: Painter[] = [];
+  kept: Set<number> | null = null;
+  heavy = false;
+  visit: object | null = null;
+  outline: OutlineEntry[] | null = null;
+  reach = 0;
+  openness = 0;
+  lightStale = false;
+  rigStale = false;
+  scanSamples: unknown[] = [];
+  innerSamples: unknown[] = [];
+  placeholder!: THREE.Texture;
+  blankPaper!: THREE.Texture;
+  ink!: InkLayer;
+  held: HTMLCanvasElement | null = null;
+  closeFrom = 0;
+  zoomSettleAt = 0;
+  refit = false;
+  lightHome: { key: THREE.Vector3; at: THREE.Vector3[] } | null = null;
+  flew = false;
+  flagMeshes: Map<string, THREE.Mesh> = new Map();
+  flags: Flag[] = [];
+  flagsUp = false;
+  paperRes: PaperResultLike | null = null;
+  past: { seed: number; leaves: number; W: number; H: number; leather: boolean } | null = null;
+  quick = false;
+  text: unknown = null;
+  nums: unknown = null;
+  tapOnly = false;
+  near?: boolean;
+  _saveT: ReturnType<typeof setTimeout> | number = 0;
+  _ahead: ReturnType<typeof setTimeout> | number = 0;
+  _years: ReturnType<typeof setTimeout> | number = 0;
+  _at?: { x?: number; z?: number; a?: number };
+
+  // Mixin methods/fields (ReaderFit, View, Pages, Turning, Gestures, Words, Thumbs)
+  declare solo: boolean;
+  declare zoomed: boolean;
+  declare picked: unknown;
+  declare search: unknown;
+  declare drawing: unknown;
+  declare riding: unknown;
+  declare panSoft: number;
+  declare cameFrom: unknown;
+  declare follow: unknown;
+
+  declare showShelf: (show: boolean) => void;
+  declare readPose: (out: Pose, zoom?: number) => Pose;
+  declare computeGapWidth: () => number;
+  declare makeRoom: () => boolean;
+  declare measureView: () => void;
+  declare computeTexHeight: () => void;
+  declare worldPerPx: (zoom: number) => number;
+
+  declare startView: () => void;
+  declare moveView: (dt: number, damp: typeof smoothDamp) => boolean;
+  declare zoomStep: (factor: number) => number;
+  declare setZoom: (z: number) => void;
+  declare clampPan: () => void;
+  declare spot: () => NearSpot;
+  declare toSpot: (spot: NearSpot, snap?: boolean) => void;
+  declare look: (side: number, zoom?: number, snap?: boolean) => void;
+  declare home: () => void;
+  declare arrive: (dir: number, side: number, s: number) => void;
+  declare setRest: () => void;
+  declare sideOf: (s: number, side: number) => number;
+  declare across: (dir: number) => boolean;
+  declare pageHere: (s?: number, side?: number) => number | null;
+  declare next: () => void;
+  declare prev: () => void;
+  declare hitPage: (x: number, y: number) => unknown;
+  declare hitBook: (x: number, y: number) => unknown;
+  declare onZoomSettled: () => void;
+  declare wheel: (e: WheelEvent) => void;
+
+  declare listKept: () => Promise<Set<number>>;
+  declare prefetchSpread: (s: number, dir: number) => void;
+  declare requestPage: (n: number, priority: number) => void;
+  declare evictPages: () => void;
+  declare refreshAllLeafTextures: () => void;
+  declare moreHands: () => void;
+  declare onInkChanged: (page: number) => void;
+  declare setPress: (press: unknown) => void;
+
+  declare canTurn: () => boolean;
+  declare finishFlights: (snap?: boolean) => void;
+  declare layStacks: () => void;
+  declare syncLeaves: () => void;
+  declare releaseLeaf: (leaf: LeafLike) => void;
+  declare leftCount: () => number;
+  declare updateHover: (dt: number) => boolean;
+  declare updateFlights: (dt: number) => boolean;
+  declare turnOne: (dir: number) => void;
+  declare jump: (s: number) => void;
+
+  declare pointerDown: (e: Partial<PointerEvent> & { pointerId: number; pointerType: string; clientX: number; clientY: number; timeStamp: number }) => void;
+  declare pointerMove: (e: PointerEvent) => void;
+  declare pointerUp: (e: PointerEvent) => void;
+  declare followEnd: () => void;
+
+  declare openText: () => void;
+  declare closeText: () => void;
+  declare readText: (doc: PdfDocument) => void;
+  declare readyWords: () => void;
+  declare dropPicked: () => void;
+  declare endSearch: () => void;
+  declare nextFind: (dir: number) => void;
+  declare pageName: (n: number | null) => string;
+
+  declare dropThumbs: () => void;
+
+  constructor(app: ReaderAppHost) {
     this.app = app;
     this.root = new THREE.Group();
     this.root.name = 'reader';
@@ -65,7 +390,7 @@ export class Reader {
     this.fan = null; // a jump: many leaves going over in one block (jump.js)
     this.sheets = []; // the leaves in the air as the light and the shadow see them, from the right-hand side to the left
     this.airSheets = [];
-    this.light = new BookLight(app);
+    this.light = new BookLight(app as unknown as ConstructorParameters<typeof BookLight>[0]);
     this.lightFrame = new THREE.Object3D(); // the book lying still, as the lamps' light is worked out for it
     this.lightFrame.matrixAutoUpdate = false;
     this.active = false;
@@ -89,23 +414,23 @@ export class Reader {
   }
 
 
-  get isOpen() {
+  get isOpen(): boolean {
     return this.active;
   }
 
 
   /** The open book, made once for all books: its parts and its paper. */
-  prepare() {
+  prepare(): void {
     if (this.model) return;
     const { app } = this;
-    this.model = new OpenBook(openBookMaterials(app.shared.edges));
+    this.model = new OpenBook(openBookMaterials(app.shared.edges)) as unknown as OpenBookModelLike;
     this.carrier = new PageTextures(app.renderer, app.maxAniso);
     this.leafGroup = new THREE.Group();
     this.model.group.add(this.leafGroup);
-    for (let i = 0; i < 3; i++) this.pool.push(new Leaf(app.shared.paper));
+    for (let i = 0; i < 3; i++) this.pool.push(new Leaf(app.shared.paper as unknown as ConstructorParameters<typeof Leaf>[0]) as unknown as LeafLike);
     // the endpapers, seen where no leaves lie on a board
     this.ends = [0, 1].map((sd) => {
-      const leaf = new Leaf(app.shared.paper);
+      const leaf = new Leaf(app.shared.paper as unknown as ConstructorParameters<typeof Leaf>[0]) as unknown as LeafLike;
       leaf.u.leafTint.value.copy(END_TINT);
       leaf.u.paperSeed.value.set(0.31 + sd * 0.4, 0.77 - sd * 0.5);
       leaf.mesh.visible = false;
@@ -115,34 +440,35 @@ export class Reader {
   }
 
   /** … and its shaders compiled, while nothing else is going on: the first book then opens without a hitch. */
-  async warm() {
+  async warm(): Promise<void> {
     if (this.model) return;
     this.prepare();
+    const model = (this as Reader).model as OpenBookModelLike;
     const { app } = this;
     const g = new THREE.Group();
     const leaf = this.pool[0];
     fitPages(app.shared.paper);
-    for (const m of [...leaf.restMat, ...leaf.airMat, ...Object.values(this.model.mats)]) g.add(new THREE.Mesh(leaf.geometry, m));
+    for (const m of [...leaf.restMat, ...leaf.airMat, ...Object.values(model.mats)]) g.add(new THREE.Mesh(leaf.geometry, m as THREE.Material));
     await app.renderer.compileAsync(g, app.camera, app.scene).catch(() => {});
   }
 
   /** The same for a book on paper r, which may want more of the shader than the one before. */
-  async warmPaper(r) {
+  async warmPaper(r: PaperResultLike): Promise<void> {
     if (!this.model) return;
     const { app } = this;
     const g = new THREE.Group();
-    for (const m of pagesOn(app.shared.paper, r)) g.add(new THREE.Mesh(this.ends[0].geometry, m));
+    for (const m of pagesOn(app.shared.paper, r) as THREE.Material[]) g.add(new THREE.Mesh(this.ends[0].geometry, m));
     if (g.children.length) await app.renderer.compileAsync(g, app.camera, app.scene).catch(() => {});
   }
 
 
   // =============================================================== open / close
   /** `at`: open at this page instead of where you left off (a flag, the contents); your place is kept. */
-  async open(entry, { at = null } = {}) {
+  async open(entry: ShelfEntry, { at = null }: { at?: number | null } = {}): Promise<void> {
     if (this.active) return;
     const app = this.app;
     this.entry = entry;
-    this.meta = entry.meta;
+    this.meta = entry.meta as ReaderBookMeta;
     const d = (this.d = entry.d);
     this.active = true;
     this.phase = 'opening';
@@ -176,14 +502,14 @@ export class Reader {
 
     // the outside is the shelf book's own: its boards, spine and what's printed on them
     this.app.shelf.buildModel(entry);
-    const { cover, back, spine, cloth } = entry.mats;
+    const { cover, back, spine, cloth } = entry.mats!;
     app.shelf.ensureCover(entry);
     this.prepare();
     const book = this.model;
-    book.use(d, { cover: this.meta.rtl ? back : cover, back: this.meta.rtl ? cover : back, spine, cloth, hurt: entry.model.hurt });
+    book.use(d, { cover: this.meta.rtl ? back : cover, back: this.meta.rtl ? cover : back, spine, cloth, hurt: entry.model!.hurt });
     book.group.position.copy(d.center).multiplyScalar(-1);
     this.root.add(book.group);
-    this.reach = OpenBook.reach(d);
+    this.reach = OpenBook.reach(d) as number;
     // lit as it will lie open, a little every frame while it's lifted off the shelf
     this.openness = 1;
     d.dive = diveFor(this.meta.inner);
@@ -226,14 +552,15 @@ export class Reader {
     });
     Promise.all([store.getFile(this.meta.id), known])
       .then(async ([blob]) => {
-        if (!blob && (this.meta.fileEncSha256 || this.meta.fileSha256)) {
+        let fileBlob = blob as Blob | null;
+        if (!fileBlob && (this.meta.fileEncSha256 || this.meta.fileSha256)) {
           this.app.ui.toast('Downloading book…', 60000);
           const { ensureLocalBookFile } = await import('./sync-runtime.ts');
-          blob = await ensureLocalBookFile(this.meta.id, this.meta.fileSha256, store, this.meta.fileEncSha256);
+          fileBlob = (await ensureLocalBookFile(this.meta.id, this.meta.fileSha256 || '', store, this.meta.fileEncSha256)) as Blob | null;
           this.app.ui.toast('Downloaded.', 1200);
         }
-        if (!blob) throw new Error('This book file is not downloaded yet.');
-        return Promise.all([blob.arrayBuffer().then((buf) => openBookPdf(buf, this.meta)), Painter.hire(blob, this.meta)]);
+        if (!fileBlob) throw new Error('This book file is not downloaded yet.');
+        return Promise.all([fileBlob.arrayBuffer().then((buf) => openBookPdf(buf, this.meta)), Painter.hire(fileBlob as File, this.meta as unknown as Parameters<typeof Painter.hire>[1])]);
       })
       .then(([doc, painter]) => {
         if (!this.active || this.visit !== visit) {
@@ -256,9 +583,9 @@ export class Reader {
           app.ui.onOutline && app.ui.onOutline(o);
         });
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         console.error(err);
-        app.ui.toast(err.message || 'Could not open this PDF.');
+        app.ui.toast((err instanceof Error ? err.message : '') || 'Could not open this PDF.');
       });
 
     this.meta.openedAt = Date.now();
@@ -269,13 +596,13 @@ export class Reader {
   }
 
 
-  close() {
+  close(): void {
     if (!this.active || this.phase === 'closing') return;
     this.showShelf(true);
     // whatever is in the air lands where it was going (a leaf in your hand, on the nearer side)
     this.lifted = null;
     this.hover.target = this.hover.amount = 0;
-    for (const fl of this.flights) if (fl.mode === 'drag') fl.goal = fl.t > 0.5 ? 1 : 0;
+    for (const fl of this.flights) if (fl.mode === 'drag') fl.goal = (fl.t ?? 0) > 0.5 ? 1 : 0;
     this.finishFlights(true);
     if (this.fan) {
       this.fan.jump.stop();
@@ -308,7 +635,7 @@ export class Reader {
 
 
   /** A picture of what there is to see lies over it all, and nothing can be touched, until reopen(). */
-  hold() {
+  hold(): void {
     if (this.held) return;
     const { app } = this;
     clearTimeout(this._saveT);
@@ -318,15 +645,15 @@ export class Reader {
     this.ink.saveNow();
     const c = (this.held = document.createElement('canvas'));
     c.className = 'held';
-    app.draw();
+    (app as unknown as { draw(): void }).draw();
     c.width = app.canvas.width;
     c.height = app.canvas.height;
-    c.getContext('2d').drawImage(app.canvas, 0, 0);
+    c.getContext('2d')!.drawImage(app.canvas, 0, 0);
     app.canvas.after(c);
   }
 
   /** The book has other pages now (textbook.js: resetBook): open again where you were, without a trip to the shelf. */
-  async reopen() {
+  async reopen(): Promise<void> {
     const { app, meta } = this;
     if (app.magnifier.enabled) app.toggleMagnifier();
     this.dropPicked();
@@ -362,7 +689,7 @@ export class Reader {
   }
 
   /** `again`: only to be opened anew. */
-  finishClose(again = false) {
+  finishClose(again = false): void {
     const app = this.app;
     for (const leaf of this.leafOf.values()) this.releaseLeaf(leaf);
     this.leafOf.clear();
@@ -396,17 +723,19 @@ export class Reader {
     for (const leaf of this.ends) this.ageLeaf(leaf); // (its endpapers' stains are given back)
     this.phase = null;
     app.camera.zoom = 1;
-    app.shelf.syncMarkers(this.entry); // its flags as you left them
-    app.shelf.syncPaper(this.entry); // and its page block, a little more read
-    if (!again && app.onReaderClosed) app.onReaderClosed(this.entry);
+    if (this.entry) {
+      app.shelf.syncMarkers(this.entry); // its flags as you left them
+      app.shelf.syncPaper(this.entry); // and its page block, a little more read
+      if (!again && app.onReaderClosed) app.onReaderClosed(this.entry);
+    }
     this.entry = null;
     app.invalidate();
   }
 
 
   // =============================================================== poses
-  shelfPose(out) {
-    const slot = this.entry.slot;
+  shelfPose(out: Pose): Pose {
+    const slot = this.entry!.slot;
     out.pos.copy(slot.position);
     out.quat.setFromEuler(_e.set(0, slot.rotation.y, 0));
     out.scale = slot.scale.x;
@@ -419,19 +748,19 @@ export class Reader {
    * opens it turns round its spine just as fast as its boards part. So its leaves stay where they are, and the cover swings
    * open to the right. `pose` is how it would lie if it were open; back: the other way round.
    */
-  twist(pose, open, back = false) {
-    if (!this.meta.rtl) return pose;
+  twist(p: Pose, open: number, back = false): Pose {
+    if (!this.meta.rtl) return p;
     const a = -Math.PI * (1 - open) * (back ? -1 : 1);
     const { center } = this.d;
     _v.set(-center.x, 0, 0);
     _w.copy(_v).applyAxisAngle(UP, a);
-    pose.pos.add(_v.sub(_w).multiplyScalar(pose.scale).applyQuaternion(pose.quat));
-    pose.quat.multiply(_q.setFromAxisAngle(UP, a));
-    return pose;
+    p.pos.add(_v.sub(_w).multiplyScalar(p.scale).applyQuaternion(p.quat));
+    p.quat.multiply(_q.setFromAxisAngle(UP, a));
+    return p;
   }
 
 
-  liftPose(out) {
+  liftPose(out: Pose): Pose {
     this.shelfPose(out);
     out.pos.y += 1.5;
     out.pos.z += 4;
@@ -442,7 +771,7 @@ export class Reader {
   }
 
 
-  applyPose(p) {
+  applyPose(p: Pose): void {
     this.root.position.copy(p.pos);
     this.root.quaternion.copy(p.quat);
     this.root.scale.setScalar(p.scale);
@@ -450,7 +779,7 @@ export class Reader {
 
 
   // =============================================================== frame
-  update(dt, time) {
+  update(dt: number, time: number): boolean {
     if (!this.active) return false;
     this.tl += dt;
     let busy = false;
@@ -531,11 +860,11 @@ export class Reader {
 
 
   /** A book found to be printed close to the spine, while it is open: its fold eases flatter. True while it does. */
-  easeFold(dt) {
+  easeFold(dt: number): boolean {
     const { d } = this;
     const to = diveFor(this.meta.inner);
     if (d.dive === to || this.fan) return false;
-    d.dive += (to - d.dive) * (1 - Math.exp(-dt * 7));
+    d.dive = (d.dive ?? 1) + (to - (d.dive ?? 1)) * (1 - Math.exp(-dt * 7));
     if (Math.abs(d.dive - to) < 0.004) d.dive = to;
     this.lightStale = true;
     return true;
@@ -543,7 +872,7 @@ export class Reader {
 
 
   /** The covers are down: you can read, and the last few leaves fall over to your place. */
-  opened() {
+  opened(): void {
     this.phase = 'reading';
     this.showShelf(false); // read alone: nothing else to draw
     this.app.stage.strength = 0;
@@ -560,22 +889,22 @@ export class Reader {
 
   // =============================================================== light
   /** While a book read from the right turns round its spine (twist), the lights stay where they are: seen from it, they turn. */
-  turnLight() {
-    const U = lightUniforms;
-    const all = [U.flameP0.value, U.flameP1.value];
+  turnLight(): void {
+    const U = lightUniforms as unknown as Record<string, { value: THREE.Vector3 | THREE.Vector4 | THREE.Vector2 }>;
+    const all = [U.flameP0.value as THREE.Vector4, U.flameP1.value as THREE.Vector4];
     if (this.openness >= 1) {
       if (this.lightHome) {
-        U.keyDir.value.copy(this.lightHome.key);
-        all.forEach((v, i) => v.set(this.lightHome.at[i].x, this.lightHome.at[i].y, this.lightHome.at[i].z, v.w));
-        U.turnV.value.set(1, 0);
+        (U.keyDir.value as THREE.Vector3).copy(this.lightHome.key);
+        all.forEach((v, i) => v.set(this.lightHome!.at[i].x, this.lightHome!.at[i].y, this.lightHome!.at[i].z, v.w));
+        (U.turnV.value as THREE.Vector2).set(1, 0);
         this.lightHome = null;
       }
       return;
     }
-    const home = (this.lightHome ||= { key: U.keyDir.value.clone(), at: all.map((v) => new THREE.Vector3(v.x, v.y, v.z)) });
+    const home = (this.lightHome ||= { key: (U.keyDir.value as THREE.Vector3).clone(), at: all.map((v) => new THREE.Vector3(v.x, v.y, v.z)) });
     const a = Math.PI * (1 - this.openness);
-    U.keyDir.value.copy(home.key).applyAxisAngle(UP, a);
-    U.turnV.value.set(Math.cos(a), Math.sin(a));
+    (U.keyDir.value as THREE.Vector3).copy(home.key).applyAxisAngle(UP, a);
+    (U.turnV.value as THREE.Vector2).set(Math.cos(a), Math.sin(a));
     const z = this.d.center.z;
     all.forEach((v, i) => {
       _v.copy(home.at[i]);
@@ -590,7 +919,7 @@ export class Reader {
    * The light the book lies in is worked out for how it lies (lightfield.js), a few milliseconds every frame, and
    * shown when it's done. While covers or a block of leaves swing, the pages' own light is worked out every frame.
    */
-  updateLight() {
+  updateLight(): void {
     const book = this.model;
     const air = this.flights.length || this.lifted || this.fan;
     if (this.meta.rtl) this.turnLight();
@@ -604,14 +933,14 @@ export class Reader {
 
 
   /** Where the book lies for the lamps: its reading place, without the zoom's levelling. */
-  placeLightFrame() {
+  placeLightFrame(): void {
     const { pos, quat, scale } = this.readPose(this.poses.c, 1);
     this.lightFrame.matrix.compose(pos, quat, _v.setScalar(scale)).multiply(_m.makeTranslation(-this.d.center.x, -this.d.center.y, -this.d.center.z));
   }
 
 
   /** The lamps as they are now; what they give the book is worked out again when one has moved. */
-  rigNow() {
+  rigNow(): void {
     const rig = this.light.read(this.lightFrame);
     if (!rig) return;
     this.model.setRig(rig);
@@ -621,12 +950,12 @@ export class Reader {
 
 
   /** The table's colour, and the lamps standing on it. */
-  setTable() {
+  setTable(): void {
     const u = this.model.mats.table.uniforms;
     const { palette, lighting } = this.app;
     palette.under(u);
     const here = smoothstep(0.6, 1, lighting.at);
-    u.dish.value.forEach((v, i) => {
+    (u.dish.value as THREE.Vector4[]).forEach((v, i) => {
       const l = lighting.slots && lighting.slots[i];
       if (!l || !l.active || l.far || l.cone || !l.feet || here <= 0) v.set(0, 0, 0, 0);
       else {
@@ -637,7 +966,7 @@ export class Reader {
   }
 
   /** The graphics were reset: the pages come back from their PDF, the shadows are worked out again. */
-  repaint() {
+  repaint(): void {
     this.flew = true;
     if (this.model) this.model.shade.on = true;
     if (this.carrier) this.carrier.restore();
@@ -649,7 +978,7 @@ export class Reader {
   }
 
   /** Just before a frame is drawn: the lamps, what leaves in the air do to the light, and where the eye is. */
-  beforeRender(renderer, camera) {
+  beforeRender(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
     if (!this.active) return;
     this.placeLightFrame();
     this.rigNow();
@@ -659,22 +988,23 @@ export class Reader {
     this.flew = this.sheets.length > 0;
     const g = this.model.group;
     g.updateWorldMatrix(true, false);
-    lightUniforms.eye.value.copy(camera.position).applyMatrix4(_m.copy(g.matrixWorld).invert());
-    lightUniforms.toWorld.value.setFromMatrix4(_m.extractRotation(g.matrixWorld));
+    const U = lightUniforms as unknown as Record<string, { value: THREE.Vector3 | THREE.Matrix3 }>;
+    (U.eye.value as THREE.Vector3).copy(camera.position).applyMatrix4(_m.copy(g.matrixWorld).invert());
+    (U.toWorld.value as THREE.Matrix3).setFromMatrix4(_m.extractRotation(g.matrixWorld));
   }
 
   /**
    * Put one rectangle of an ink layer's canvas onto its texture on the GPU (texSubImage2D), instead of sending
    * the whole page again. Returns false when the texture isn't on the GPU yet (three then uploads all of it).
    */
-  uploadRect = (tex, canvas, r) => {
+  uploadRect = (tex: THREE.CanvasTexture, canvas: HTMLCanvasElement, r: ClipRect): boolean => {
     const renderer = this.app.renderer;
-    const props = renderer.properties.get(tex);
+    const props = renderer.properties.get(tex) as { __webglTexture?: WebGLTexture; __version?: number };
     const glTex = props.__webglTexture;
     if (!glTex || props.__version !== tex.version) return false;
     try {
-      const gl = renderer.getContext();
-      const img = canvas.getContext('2d', { willReadFrequently: true }).getImageData(r.x, r.y, r.w, r.h);
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const img = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(r.x, r.y, r.w, r.h);
       renderer.state.bindTexture(gl.TEXTURE_2D, glTex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, tex.flipY);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, tex.premultiplyAlpha);
@@ -692,7 +1022,7 @@ export class Reader {
 
 
   // =============================================================== flags
-  initMarkers() {
+  initMarkers(): void {
     this.flagMeshes = new Map();
     this.flags = [];
     this.flagsUp = false; // the book is fitted with room for them
@@ -701,7 +1031,7 @@ export class Reader {
   }
 
 
-  disposeMarkers() {
+  disposeMarkers(): void {
     for (const m of this.flagMeshes.values()) if (m.parent) m.parent.remove(m);
     this.flagMeshes.clear();
     this.flags = [];
@@ -711,18 +1041,18 @@ export class Reader {
 
 
   /** Marks came in from outside (a backup): show them. */
-  async reloadMarks() {
+  async reloadMarks(): Promise<void> {
     await this.ink.load();
     this.refreshAllLeafTextures();
     this.app.invalidate();
   }
 
   /** The flags follow the book's bookmarks. */
-  syncFlags() {
+  syncFlags(): void {
     const flags = flagsOf(this.meta);
     const keep = new Set(flags.map((f) => f.key + f.tone));
     for (const [key, m] of this.flagMeshes)
-      if (!keep.has(key + m.userData.flag.tone)) {
+      if (!keep.has(key + (m.userData.flag as Flag).tone)) {
         if (m.parent) m.parent.remove(m);
         this.flagMeshes.delete(key);
       }
@@ -747,13 +1077,13 @@ export class Reader {
 
 
   /** Where a flag stands on a leaf that is a sheet of its own (resting on top of a stack, or turning). */
-  leafFlagFrame(leaf, f) {
+  leafFlagFrame(leaf: LeafLike, f: Flag): void {
     const { P } = leaf;
     const n = NARC + 1;
     let i = 1;
     while (i < NARC - 1 && STATIONS[i] < f.u) i++;
     const top = (NR - 1) * n;
-    const at = (k, out) => out.set(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]);
+    const at = (k: number, out: THREE.Vector3) => out.set(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]);
     at(top + i, _P);
     at(top + i + 1, _T);
     at(top + i - 1, _w);
@@ -770,7 +1100,7 @@ export class Reader {
    * Every frame: each flag rides its leaf — on a sheet that is turning, or at its depth in a stack. One on a leaf
    * inside a block that is crossing waits until it lands.
    */
-  updateMarkers(dt, c) {
+  updateMarkers(dt: number, c: number): boolean {
     let busy = false;
     const { d, fan } = this;
     const N = d.leaves;
@@ -778,8 +1108,8 @@ export class Reader {
     const at = (this._at ||= {});
     const peek = this.app.peek && this.app.peek.where === 'reader' ? this.app.peek.flag.key : null;
     for (const f of this.flags) {
-      const mesh = this.flagMeshes.get(f.key);
-      const ud = mesh.userData;
+      const mesh = this.flagMeshes.get(f.key)!;
+      const ud = mesh.userData as { lift: number };
       const want = f.key === peek ? FLAG.LIFT : 0;
       if (Math.abs(ud.lift - want) > 0.002 && dt > 0) {
         ud.lift += (want - ud.lift) * (1 - Math.exp(-dt * 16));
@@ -797,8 +1127,8 @@ export class Reader {
         const n = sd ? (fan ? shape.hL / (d.tp / N) : c) : fan ? shape.hR / (d.tp / N) : N - c;
         const from = sd ? (f.k + 0.5) / Math.max(n, 0.5) : (N - f.k - 0.5) / Math.max(n, 0.5);
         shape.at(sd, Math.min(from, 1 - 0.05 / Math.max(0.06, shape.side[sd].h)), f.u * d.Wp, at);
-        _P.set(at.x, d.Hp / 2, at.z);
-        _T.set(Math.cos(at.a), 0, Math.sin(at.a));
+        _P.set(at.x ?? 0, d.Hp / 2, at.z ?? 0);
+        _T.set(Math.cos(at.a ?? 0), 0, Math.sin(at.a ?? 0));
         _U.set(0, 1, 0);
         _N.crossVectors(_T, _U).normalize();
       }
@@ -812,7 +1142,7 @@ export class Reader {
 
 
   /** A flag under a tap (never over a page: a tap on a page stays a tap on the page). */
-  pickFlag(x, y) {
+  pickFlag(x: number, y: number): Flag | null {
     if (!this.flags.length || this.phase !== 'reading' || this.fan) return null;
     if (this.hitPage(x, y)) return null;
     const hit = pickBox(this.flagItems(), x, y, this.app.isTouch ? 16 : 4);
@@ -820,10 +1150,10 @@ export class Reader {
   }
 
 
-  flagItems() {
-    const items = [];
+  flagItems(): { flag: Flag; box: FlagBox | null }[] {
+    const items: { flag: Flag; box: FlagBox | null }[] = [];
     for (const f of this.flags) {
-      const m = this.flagMeshes.get(f.key);
+      const m = this.flagMeshes.get(f.key)!;
       if (!m.visible || !m.parent) continue;
       m.updateWorldMatrix(true, false);
       items.push({ flag: f, box: flagScreenBox(m.matrixWorld, this.app.camera, this.app.width, this.app.height) });
@@ -833,7 +1163,7 @@ export class Reader {
 
 
   /** A flag's place on screen (for its label). */
-  flagBox(key) {
+  flagBox(key: string): FlagBox | null {
     const m = this.flagMeshes && this.flagMeshes.get(key);
     if (!m || !m.visible || !m.parent) return null;
     m.updateWorldMatrix(true, false);
@@ -842,7 +1172,7 @@ export class Reader {
 
 
   /** A leaf turned by hand: with "books wear as you read them", it is remembered (see App.noteTurn). */
-  noteTurn(k) {
+  noteTurn(k: number): void {
     if (!this.app.livingWear) return;
     this.app.noteTurn(this.meta, k);
     const leaf = this.leafOf.get(k);
@@ -852,7 +1182,7 @@ export class Reader {
 
   // =============================================================== keeping your place
   /** Go somewhere on purpose (a flag, the contents, a page number): where you were reading is kept, to go back to. */
-  jumpTo(s, side = 0) {
+  jumpTo(s: number, side = 0): void {
     if (!this.canTurn()) return;
     this.finishFlights(true);
     s = clamp(s, 0, this.d.leaves);
@@ -870,7 +1200,7 @@ export class Reader {
 
 
   /** Back to where you were reading. */
-  returnToFinger(side = null) {
+  returnToFinger(side: number | null = null): void {
     const f = this.finger;
     if (!f || !this.canTurn()) return;
     this.finger = null;
@@ -881,7 +1211,7 @@ export class Reader {
   }
 
 
-  syncFinger() {
+  syncFinger(): void {
     const f = this.finger;
     this.app.ui.setFinger(f ? this.pageName(this.pageHere(f.s, f.side)) : null);
     this.app.invalidate();
@@ -890,16 +1220,16 @@ export class Reader {
 
   // =============================================================== paper
   /** The book's paper (its own, or the library's) on the leaves; again whenever it changes. quick: a slider is moving. */
-  applyPaper(quick = false) {
+  applyPaper(quick = false): void {
     if (!this.meta) return;
     const r = this.app.paperFor(this.meta);
     this.paperRes = r;
     this.app.shared.paper.use(r.type); // the type's own fibres, formation and surface
     this.setPress(r.press);
-    applyPaper(this.app.shared.paper.u, r, this.d.Wp, this.d.Hp);
+    applyPaper(this.app.shared.paper.u, r as unknown as Parameters<typeof applyPaper>[1], this.d.Wp, this.d.Hp);
     const { look } = this.meta;
     const { Wp: W, Hp: H, leaves } = this.d;
-    this.past = { seed: seedOf(this.meta), leaves, W, H, leather: bindingKind(look) === 'leather' };
+    this.past = { seed: seedOf(this.meta) as number, leaves, W, H, leather: bindingKind(look) === 'leather' };
     if (r.wear > 0 || r.settings.age > 0) this.app.shared.paper.years.scuff();
     this.model.hurt = { wear: r.wear, seed: this.past.seed };
     dressOpenBook(this.model.mats, { cloth: look.cloth, maps: bindingMaps(look), paper: r, book: this.past });
@@ -917,17 +1247,17 @@ export class Reader {
 
 
   /** What years and hands left on a leaf (years.js), as far as this book's have come; on a leaf put away, nothing. */
-  ageLeaf(leaf, k = leaf.k) {
+  ageLeaf(leaf: LeafLike, k = leaf.k): void {
     const { years } = this.app.shared.paper;
     const r = this.paperRes;
     const was = leaf.past;
     const end = this.ends.includes(leaf);
-    leaf.setPast(r && this.active && (k != null || end) ? years.take(k, this.past, r, this.soilFor(k), this.quick) : null, r ? r.cockleK : 0);
+    leaf.setPast(r && this.active && (k != null || end) ? years.take(k, this.past, r, this.soilFor(k), this.quick) : null, r ? (r.cockleK ?? 0) : 0);
     years.release(was);
   }
 
   /** The leaves the next turns will show get their years' marks while the book lies still, one at a time. */
-  ageAhead(wait = 200) {
+  ageAhead(wait = 200): void {
     clearTimeout(this._years);
     this._years = setTimeout(() => {
       const r = this.paperRes;
@@ -940,7 +1270,7 @@ export class Reader {
   }
 
   /** How much a leaf was handled: the book's wear, or (when books wear as you read) more on the leaves you turned. */
-  soilFor(k) {
+  soilFor(k: number): number {
     const r = this.paperRes;
     if (!r) return 0;
     const manual = r.settings.wear;
@@ -949,14 +1279,14 @@ export class Reader {
   }
 
 
-  goToPage(page) {
+  goToPage(page: number): void {
     if (!this.active) return;
     page = clamp(page, firstInside(this.d.from), this.d.pages);
     this.jumpTo(this.spreadWith(page), this.sideWith(page));
   }
 
 
-  goToSpread(s, side = 0) {
+  goToSpread(s: number, side = 0): void {
     if (!this.canTurn()) return;
     s = clamp(s, 0, this.d.leaves);
     if (s === this.s && !this.flights.length) return;
@@ -976,7 +1306,7 @@ export class Reader {
   }
 
 
-  onSpreadChanged() {
+  onSpreadChanged(): void {
     if (this.finger && !this.fan) {
       if (this.s === this.finger.s) {
         // back where you were (page by page)
@@ -1001,7 +1331,7 @@ export class Reader {
 
 
   /** The app is being closed or put away: the last strokes and your place go in now. */
-  saveNow() {
+  saveNow(): void {
     if (!this.active) return;
     if (this.ink) this.ink.saveNow();
     if (!this._saveT) return;
@@ -1010,7 +1340,7 @@ export class Reader {
   }
 
 
-  saveSpread() {
+  saveSpread(): void {
     this._saveT = 0;
     if (!this.meta || !this.active || this.held) return;
     // your place is where you are; if you went there from somewhere, the way back is kept with it
@@ -1030,7 +1360,7 @@ export class Reader {
 
 
   // =============================================================== tools & bar
-  setTool(tool) {
+  setTool(tool: string): void {
     this.tool = this.tool === tool ? null : tool;
     if (!this.tool) this.app.ui.toggleInkPop(false);
     this.hover.target = 0;
@@ -1041,7 +1371,7 @@ export class Reader {
   }
 
 
-  undo(again = false) {
+  undo(again = false): void {
     if (!this.ink) return;
     const page = again ? this.ink.redo() : this.ink.undo();
     this.updateBar();
@@ -1054,30 +1384,30 @@ export class Reader {
 
 
   // =============================================================== which page lies where (leaves.js)
-  spreadPages(s = this.s) {
+  spreadPages(s = this.s): { left: number | null; right: number | null } {
     return pagesAt(this.d.from, this.d.pages, s);
   }
 
   /** The spread page n is on, and the side it has there (1: the right). */
-  spreadWith(n) {
+  spreadWith(n: number): number {
     return spreadOf(this.d.from, n);
   }
-  sideWith(n) {
+  sideWith(n: number): number {
     return onRight(this.d.from, n) ? 1 : 0;
   }
 
   /** The two sides of leaf k: page numbers, null for a side with nothing on it. */
-  sidesOf(k) {
+  sidesOf(k: number): [number | null, number | null] {
     const { from, pages } = this.d;
-    const on = (n) => (n >= firstInside(from) && n <= pages ? n : null);
+    const on = (n: number) => (n >= firstInside(from) && n <= pages ? n : null);
     return [on(2 * k + from), on(2 * k + from + 1)];
   }
-  leafWith(n) {
+  leafWith(n: number): number {
     return Math.floor((n - this.d.from) / 2);
   }
 
   /** The cover has gone outside, or come back in: the pages lie on other leaves now, begun with page `to`. */
-  relaid(to, pages = this.d.pages) {
+  relaid(to: number, pages = this.d.pages): void {
     const { from } = this.d;
     if (from === to && pages === this.d.pages) return;
     this.finishFlights(true);
@@ -1088,7 +1418,7 @@ export class Reader {
     }
     this.lifted = null;
     this.dropPicked();
-    const go = (s, side) => {
+    const go = (s: number, side: number) => {
       if (!this.solo) return { s: clamp(moved(s, from, to), 0, leavesOf(pages, to)), side };
       const n = clamp(2 * s + from - 1 + side, firstInside(to), pages);
       return { s: spreadOf(to, n), side: onRight(to, n) ? 1 : 0 };
@@ -1116,7 +1446,7 @@ export class Reader {
   }
 
 
-  toggleBookmark() {
+  toggleBookmark(): void {
     const b = new Set(this.meta.bookmarks || []);
     if (b.has(this.s)) {
       b.delete(this.s);
@@ -1129,7 +1459,7 @@ export class Reader {
   }
 
 
-  updateBar() {
+  updateBar(): void {
     if (!this.active) return;
     let { left, right } = this.spreadPages();
     const { solo } = this;
@@ -1149,7 +1479,7 @@ export class Reader {
   }
 
 
-  resize() {
+  resize(): void {
     if (!this.active) return;
     const near = this.zoomed;
     if (near || !this.makeRoom()) this.measureView();
@@ -1163,7 +1493,7 @@ export class Reader {
   }
 
 
-  key(e) {
+  key(e: KeyboardEvent): boolean {
     if (!this.active) return false;
     const k = e.key;
     if (e.metaKey || e.ctrlKey) {
@@ -1253,7 +1583,6 @@ export class Reader {
 // (reader-view.js), the pages' images (pages.js) and small pictures (thumbs.js), turning leaves (turning.js), gestures
 // (gestures.js) and the words (words.js).
 for (const part of [ReaderFit, View, Pages, Turning, Gestures, Words, Thumbs]) {
-  const props = Object.getOwnPropertyDescriptors(part.prototype);
-  delete props.constructor;
+  const { constructor: _ctor, ...props } = Object.getOwnPropertyDescriptors(part.prototype);
   Object.defineProperties(Reader.prototype, props);
 }

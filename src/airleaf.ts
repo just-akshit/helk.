@@ -12,30 +12,8 @@ import * as THREE from 'three';
 import { NARC, NLAY, STATIONS } from './block.ts';
 import type { BlockShape, BlockTop } from './block.ts';
 import { ROWS, rowCoord } from './lightfield.ts';
+import type { KeyLight, LightRig, PointLight } from './lightfield.ts';
 import { clamp, smoothstep } from './anim.ts';
-
-export interface RigKeyLight {
-  dir: [number, number, number] | number[];
-  color: [number, number, number] | number[];
-  soft?: number;
-}
-
-export interface RigPointLight {
-  pos: [number, number, number] | number[];
-  power: number;
-  soft?: number;
-  size?: number;
-  group?: number;
-}
-
-export interface LightRig {
-  dome: {
-    color: [number, number, number] | number[];
-    lean?: [number, number] | number[];
-  };
-  key: RigKeyLight[];
-  points: RigPointLight[];
-}
 
 export interface LeafSheet {
   p: Float32Array | Float64Array;
@@ -918,7 +896,7 @@ void main() {
 
   /** Spread the shadow's lights over the rig's window and flames. */
   setRig(rig: LightRig): void {
-    const put = (o: number, n: number, list: (RigKeyLight | RigPointLight)[], place: boolean) => {
+    const put = (o: number, n: number, list: (KeyLight | PointLight)[], place: boolean) => {
       for (let i = 0; i < n; i++) {
         const v = this.lights[o + i];
         if (!list.length) {
@@ -926,10 +904,10 @@ void main() {
           continue;
         }
         const l = list[i % list.length];
-        const p = place ? (l as RigPointLight).pos : (l as RigKeyLight).dir;
+        const p = place ? (l as PointLight).pos : (l as KeyLight).dir;
         // (more lights than the rig lists: scattered round each of its own)
         const t = i * 2.399963;
-        const r = Math.sqrt((((i / list.length) | 0) + 0.5) / Math.ceil(n / list.length)) * (place ? (l as RigPointLight).size || 0.5 : (l.soft || 0.1) * 0.8);
+        const r = Math.sqrt((((i / list.length) | 0) + 0.5) / Math.ceil(n / list.length)) * (place ? (l as PointLight).size || 0.5 : (l.soft || 0.1) * 0.8);
         v.set(p[0] + Math.cos(t) * r, p[1] + Math.sin(t) * r, p[2] + (place ? Math.sin(t * 1.7) * r : 0), place ? 1 : 0);
       }
     };
