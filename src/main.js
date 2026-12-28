@@ -12,7 +12,7 @@ import { Titles } from './titles.js';
 import { edgesPicture } from './bookmats.js';
 import { loadBindings, setDefaultBinding } from './binding.js';
 import { restyleBookMaterials } from './book3d.js';
-import { UI } from './ui.js';
+import { UI } from './ui.ts';
 import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
