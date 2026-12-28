@@ -15,7 +15,7 @@ import { PageTextures } from './pagetex.ts';
 import { Painter } from './painter.ts';
 import { applyPaper } from './paper.ts';
 import { InkLayer } from './ink.js';
-import { openBookPdf, renderQueue, readOutline } from './pdfdoc.js';
+import { openBookPdf, renderQueue, readOutline } from './pdfdoc.ts';
 import * as pagestore from './pagestore.ts';
 import { canvasTexture, standInPage } from './textures.ts';
 import * as store from './store.js';

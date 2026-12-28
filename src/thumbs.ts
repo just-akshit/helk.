@@ -1,7 +1,7 @@
 // Small pictures of a book's pages, to find one by its looks (a scan often has no contents, but you know the page when you
 // see it). Every page that is read leaves one behind; the others are made when they come into view, and all of them are
 // kept (textstore.ts). Mixed into Reader (reader.js).
-import { canvasToBlob, renderPageToCanvas, renderQueue } from './pdfdoc.js';
+import { canvasToBlob, renderPageToCanvas, renderQueue, type PdfDocument } from './pdfdoc.ts';
 import { getThumbs, putThumb } from './textstore.ts';
 
 const HIGH = 300; // px
@@ -31,7 +31,7 @@ interface ThumbQueueJob {
 export class Thumbs {
   declare visit: number;
   declare meta: ThumbMeta;
-  declare doc: unknown;
+  declare doc: PdfDocument | null;
   declare d: ThumbDimensions;
   declare painters: (ThumbPainter | undefined)[];
   declare thumbVisit: number | null | undefined;

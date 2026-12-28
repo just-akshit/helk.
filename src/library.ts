@@ -1,20 +1,172 @@
-// Import PDFs into the library (texts and EPUBs too, made into books first: textbook.js) and export them back out with
+// Import PDFs into the library (texts and EPUBs too, made into books first: textbook.ts) and export them back out with
 // annotations flattened in.
 
-import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob, TONE_V } from './pdfdoc.js';
+import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob, TONE_V, type OutlineEntry, type PdfDocument } from './pdfdoc.ts';
 import { NUMS, pdfNames } from './text.js';
 import { chooseLook } from './textures.ts';
 import { bookDims } from './book3d.js';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor, realPage, startOf } from './leaves.ts';
-import { readsLeft, turnAround } from './turned.ts';
+import { readsLeft, turnAround, type DirectionDocument, type TurnMeta } from './turned.ts';
 import * as store from './store.js';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
-import { loadPdf } from './pdfcrypt.js';
-import { coverOf, isText, newChoice, printOf, saidOf, typeset } from './textbook.js';
+import { loadPdf, type PdfLibCryptModule } from './pdfcrypt.ts';
+import { coverOf, isText, newChoice, printOf, saidOf, typeset, type TextBookInfo } from './textbook.ts';
+import type { MarkStroke, RgbColor, TextMap } from './textmarks.ts';
 import { sha256Hex } from './sync.ts';
 
-function newId() {
+interface BookLook extends Record<string, unknown> {
+  coverMode?: string;
+}
+
+export interface LibraryBookMeta extends TurnMeta {
+  id: string;
+  title: string;
+  author: string;
+  pages: number;
+  aspect: number;
+  pageW?: number;
+  pageH?: number;
+  size: number;
+  fileName: string;
+  addedAt?: number;
+  openedAt: number;
+  spread: number;
+  bookmarks: number[];
+  outline: OutlineEntry[];
+  fingerprint?: string;
+  source?: string;
+  look?: BookLook;
+  coverV?: unknown;
+  shelf?: string | null;
+  shelfName?: string | null;
+  section?: string | null;
+  order?: number;
+  cut?: number;
+  nums?: { v: unknown; labels: unknown };
+  pageTone?: string;
+  toneV?: number;
+  inner?: number;
+  text?: TextBookInfo;
+  fileSha256?: string;
+  coverSha256?: string;
+}
+
+export interface ImportAbout {
+  source?: string;
+  title?: string;
+  author?: string;
+  sure?: boolean;
+  rtl?: boolean;
+}
+
+export interface ImportOptions {
+  shelf?: string | null;
+  shelfName?: string | null;
+  order?: number | null;
+  sectionFor?: ((file: File) => string | null) | null;
+  onAdded?: ((meta: LibraryBookMeta) => void) | null;
+  about?: ImportAbout | null;
+}
+
+export interface ImportResult {
+  added: LibraryBookMeta[];
+  skipped: string[];
+  failed: string[];
+  known: { meta: LibraryBookMeta; file: File }[];
+}
+
+export interface FolderShelf {
+  name: string;
+  files: File[];
+  sectionOf: Map<File, string | null>;
+}
+
+interface DropFileEntry {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file(success: (file: File) => void, error?: () => void): void;
+  createReader(): {
+    readEntries(success: (entries: DropFileEntry[]) => void, error?: () => void): void;
+  };
+}
+
+interface DropItemLike {
+  webkitGetAsEntry?: () => DropFileEntry | null;
+}
+
+export interface DropResult {
+  pairs: [File, string][];
+  hasFolder: boolean;
+}
+
+interface CoverAnalysis {
+  text?: boolean;
+  [key: string]: unknown;
+}
+
+interface StrokeLookInfo {
+  rgb: RgbColor;
+  alpha: number;
+  cover: number;
+  kind: string;
+}
+
+interface PdfLibPage {
+  getCropBox(): { x: number; y: number; width: number; height: number };
+  getRotation(): { angle: number };
+  drawSvgPath(
+    path: string,
+    opts: { x: number; y: number; color: unknown; opacity: number; blendMode: unknown },
+  ): void;
+}
+
+interface PdfLibDoc {
+  getPageCount(): number;
+  getPage(index: number): PdfLibPage;
+  getPages(): PdfLibPage[];
+  removePage(index: number): void;
+  addPage(page: PdfLibPage): void;
+  catalog: {
+    delete(key: unknown): void;
+    getOrCreateViewerPreferences(): { setReadingDirection(dir: unknown): void };
+  };
+  save(): Promise<Uint8Array<ArrayBuffer>>;
+}
+
+interface PdfLibExportModule extends PdfLibCryptModule {
+  ReadingDirection: { R2L: unknown };
+  rgb(r: number, g: number, b: number): unknown;
+  BlendMode: { Normal: unknown; Multiply: unknown };
+}
+
+interface MadePayload {
+  src: Blob;
+  srcName: string;
+  map: TextMap;
+}
+
+export interface ExportResult {
+  blob: Blob;
+  name: string;
+  count: number;
+}
+
+const PDF_NAMES = pdfNames as (doc: PdfDocument) => Promise<unknown>;
+const CHOOSE_LOOK = chooseLook as (id: string, title: string, analysis: CoverAnalysis) => BookLook;
+const JUDGE_COVER = judgeCover as (canvas: HTMLCanvasElement, doc: PdfDocument) => Promise<CoverAnalysis>;
+const ANALYSE_COVER = analyseCover as (canvas: HTMLCanvasElement) => CoverAnalysis;
+const COVER_CUT = coverCut as (doc: PdfDocument) => Promise<number | undefined>;
+const BOOK_DIMS = bookDims as (pages: number, aspect: number) => { Wp: number; Hp: number };
+const STROKE_LOOK = strokeLook as (stroke: MarkStroke) => StrokeLookInfo;
+const STROKE_POLYGONS = strokePolygons as (stroke: MarkStroke, W: number, H: number) => number[][];
+const ADD_BOOK = store.addBook as (meta: LibraryBookMeta, pdf: Blob, cover: Blob | null, made?: MadePayload) => Promise<void>;
+const PUT_BOOK = store.putBook as (meta: LibraryBookMeta) => Promise<void>;
+const GET_FILE = store.getFile as (id: string) => Promise<Blob | null | undefined>;
+const GET_MARKS = store.getMarks as (id: string) => Promise<Map<number, MarkStroke[]>>;
+
+function newId(): string {
   return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
@@ -27,12 +179,17 @@ function newId() {
  * @returns {Promise<{added: object[], skipped: string[], failed: string[], known: {meta, file}[]}>}
  *   known: files that were already in the library, with the book they are
  */
-export async function importFiles(files, existing, onProgress, { shelf = null, shelfName = null, order = null, sectionFor = null, onAdded = null, about = null } = {}) {
-  const added = [];
-  const skipped = [];
-  const failed = [];
-  const already = [];
-  const byPrint = new Map(existing.filter((m) => m.fingerprint).map((m) => [m.fingerprint, m]));
+export async function importFiles(
+  files: Iterable<File>,
+  existing: readonly LibraryBookMeta[],
+  onProgress?: ((current: number, total: number, name: string) => void) | null,
+  { shelf = null, shelfName = null, order = null, sectionFor = null, onAdded = null, about = null }: ImportOptions = {},
+): Promise<ImportResult> {
+  const added: LibraryBookMeta[] = [];
+  const skipped: string[] = [];
+  const failed: string[] = [];
+  const already: { meta: LibraryBookMeta; file: File }[] = [];
+  const byPrint = new Map(existing.filter((m): m is LibraryBookMeta & { fingerprint: string } => !!m.fingerprint).map((m) => [m.fingerprint, m]));
   const known = new Set(byPrint.keys());
   const list = [...files];
   for (let i = 0; i < list.length; i++) {
@@ -42,45 +199,56 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       failed.push(file.name);
       continue;
     }
-    onProgress && onProgress(i, list.length, file.name);
-    let doc = null;
+    if (onProgress) onProgress(i, list.length, file.name);
+    let doc: PdfDocument | null = null;
     try {
       const buf = await file.arrayBuffer();
       if (text) {
         const fp = await printOf(buf);
         if (known.has(fp)) {
           skipped.push(file.name);
-          if (byPrint.has(fp)) already.push({ meta: await cameFrom(byPrint.get(fp), about), file });
+          const match = byPrint.get(fp);
+          if (match) already.push({ meta: await cameFrom(match, about), file });
           continue;
         }
         const { meta, pdf, cover, made } = await makeBook(file, buf, fp, (x) => onProgress && onProgress(i + x - 0.5, list.length, file.name));
-        Object.assign(meta, { addedAt: Date.now() + i, ...(about && { source: about.source }), ...(about && about.title && about.sure && { title: about.title }), ...(about && about.author && (about.sure || !meta.author) && { author: about.author }), shelf, shelfName, section: (shelf && sectionFor && sectionFor(file)) || null, ...(order != null ? { order: order + i } : {}) });
+        Object.assign(meta, {
+          addedAt: Date.now() + i,
+          ...(about && { source: about.source }),
+          ...(about && about.title && about.sure && { title: about.title }),
+          ...(about && about.author && (about.sure || !meta.author) && { author: about.author }),
+          shelf,
+          shelfName,
+          section: (shelf && sectionFor && sectionFor(file)) || null,
+          ...(order != null ? { order: order + i } : {}),
+        });
         meta.fileSha256 = await sha256Hex(pdf).catch(() => undefined);
         if (cover) meta.coverSha256 = await sha256Hex(cover).catch(() => undefined);
-        await store.addBook(meta, pdf, cover, made);
+        await ADD_BOOK(meta, pdf, cover, made);
         known.add(fp);
         added.push(meta);
-        onAdded && onAdded(meta);
+        if (onAdded) onAdded(meta);
         continue;
       }
       doc = await openPdf(buf);
       const fp = `${(doc.fingerprints && doc.fingerprints[0]) || ''}:${file.size}`;
       if (known.has(fp)) {
         skipped.push(file.name);
-        if (byPrint.has(fp)) already.push({ meta: await cameFrom(byPrint.get(fp), about), file });
+        const match = byPrint.get(fp);
+        if (match) already.push({ meta: await cameFrom(match, about), file });
         continue;
       }
       const m = await readMeta(doc, file.name);
       if (about && about.sure) Object.assign(m, { title: about.title || m.title, author: about.author || m.author });
       const outline = await readOutline(doc);
       const coverW = 1024;
-      const cover = await renderPageToCanvas(doc, 1, coverW, Math.round(coverW / m.coverAspect));
-      const analysis = await judgeCover(cover, doc);
+      const cover = (await renderPageToCanvas(doc, 1, coverW, Math.round(coverW / m.coverAspect))) as HTMLCanvasElement;
+      const analysis = await JUDGE_COVER(cover, doc);
       const coverBlob = await canvasToBlob(cover, 'image/jpeg', 0.86);
       cover.width = cover.height = 1;
       const id = newId();
-      const look = chooseLook(id, m.title, analysis);
-      const meta = {
+      const look = CHOOSE_LOOK(id, m.title, analysis);
+      const meta: LibraryBookMeta = {
         id,
         title: m.title,
         author: m.author,
@@ -105,16 +273,16 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         ...(order != null ? { order: order + i } : {}),
       };
       if (analysis.text) meta.cut = 1; // (should you want it on the outside, it is still there to read)
-      else if (look.coverMode === 'image') meta.cut = await coverCut(doc).catch(() => undefined);
+      else if (look.coverMode === 'image') meta.cut = await COVER_CUT(doc).catch(() => undefined);
       if (fromFor(meta) > 1) meta.from = fromFor(meta);
       await namePages(meta, doc);
-      if ((about && about.rtl) || (await readsLeft(doc))) turnAround(meta);
+      if ((about && about.rtl) || (await readsLeft(doc as unknown as DirectionDocument))) turnAround(meta);
       meta.fileSha256 = await sha256Hex(buf).catch(() => undefined);
       if (coverBlob) meta.coverSha256 = await sha256Hex(coverBlob).catch(() => undefined);
-      await store.addBook(meta, new Blob([buf], { type: 'application/pdf' }), coverBlob);
+      await ADD_BOOK(meta, new Blob([buf], { type: 'application/pdf' }), coverBlob);
       known.add(fp);
       added.push(meta);
-      onAdded && onAdded(meta);
+      if (onAdded) onAdded(meta);
     } catch (err) {
       console.error('import failed', file.name, err);
       failed.push(file.name);
@@ -126,24 +294,29 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
 }
 
 /** (it was here before the catalogue brought it: now it is known there too) */
-async function cameFrom(meta, about) {
+async function cameFrom(meta: LibraryBookMeta, about: ImportAbout | null): Promise<LibraryBookMeta> {
   if (about && !meta.source) {
     meta.source = about.source;
-    await store.putBook(meta);
+    await PUT_BOOK(meta);
   }
   return meta;
 }
 
-const isPdf = (f) => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
+const isPdf = (f: Pick<File, 'name' | 'type'>): boolean => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
 
 /** What the file itself calls its pages; where it doesn't say, the numbers printed on them are read when it's opened (words.js). */
-async function namePages(meta, doc) {
-  const labels = await pdfNames(doc);
+async function namePages(meta: LibraryBookMeta, doc: PdfDocument): Promise<void> {
+  const labels = await PDF_NAMES(doc);
   if (labels) meta.nums = { v: NUMS, labels };
 }
 
 /** A text or an EPUB becomes a book: → { meta, pdf, cover (Blobs), made (what it is kept with) }. */
-async function makeBook(file, buf, fingerprint, step) {
+async function makeBook(
+  file: File,
+  buf: ArrayBuffer,
+  fingerprint: string,
+  step: (progress: number) => void,
+): Promise<{ meta: LibraryBookMeta; pdf: Blob; cover: Blob | null; made: MadePayload }> {
   const choice = newChoice();
   const src = new Blob([buf], { type: /\.epub$/i.test(file.name) ? 'application/epub+zip' : 'text/plain' });
   const made = await typeset({ key: fingerprint, file: { name: file.name, bytes: buf }, choice, cover: true }, step);
@@ -152,18 +325,18 @@ async function makeBook(file, buf, fingerprint, step) {
   try {
     const m = await readMeta(doc, file.name);
     const id = newId();
-    const title = made.about.title || m.title;
+    const title = made.about?.title || m.title;
     // its own cover, or its title page for want of one (the board is stamped then)
     const own = await coverOf(made);
     const inner = made.rtl ? made.pages : Math.min(made.pages, made.front > 2 ? 3 : 1);
-    const cover = own || (await renderPageToCanvas(doc, inner, 1024, Math.round(1024 / m.aspect)));
-    const analysis = analyseCover(cover);
+    const cover = own || ((await renderPageToCanvas(doc, inner, 1024, Math.round(1024 / m.aspect))) as HTMLCanvasElement);
+    const analysis = ANALYSE_COVER(cover);
     const coverBlob = await canvasToBlob(cover, 'image/jpeg', 0.88);
     cover.width = cover.height = 1;
-    const meta = {
+    const meta: LibraryBookMeta = {
       id,
       title,
-      author: made.about.author || '',
+      author: made.about?.author || '',
       pages: made.pages,
       aspect: m.aspect,
       pageW: m.pageW,
@@ -175,7 +348,7 @@ async function makeBook(file, buf, fingerprint, step) {
       bookmarks: [],
       outline: (await readOutline(doc)).slice(0, 400),
       fingerprint,
-      look: chooseLook(id, title, { ...analysis, designed: !!own }),
+      look: CHOOSE_LOOK(id, title, { ...analysis, designed: !!own }),
       coverV: COVER_V,
       cut: 1, // (its cover is a picture of its own: every page is inside)
       // (nothing to measure on its pages: they are white, their margins wide enough)
@@ -194,7 +367,7 @@ async function makeBook(file, buf, fingerprint, step) {
 }
 
 // ------------------------------------------------------------------ folders
-const HIDDEN = (seg) => seg.startsWith('.') || seg === '__MACOSX';
+const HIDDEN = (seg: string): boolean => seg.startsWith('.') || seg === '__MACOSX';
 
 /**
  * Sort a folder's files into shelves: the folder itself becomes a shelf (several dropped folders, several
@@ -202,16 +375,22 @@ const HIDDEN = (seg) => seg.startsWith('.') || seg === '__MACOSX';
  * and macOS's "._" companions are left out. `pathOf(file)` gives "Folder/Sub/file.pdf".
  * @returns {{ name: string, files: File[], sectionOf: Map<File, string|null> }[]}
  */
-export function folderShelves(files, pathOf = (f) => f.webkitRelativePath || f.name) {
-  const out = new Map();
+export function folderShelves(
+  files: Iterable<File>,
+  pathOf: (f: File) => string = (f) => f.webkitRelativePath || f.name,
+): FolderShelf[] {
+  const out = new Map<string, FolderShelf>();
   const list = [...files]
     .map((f) => ({ f, parts: pathOf(f).split('/').filter(Boolean) }))
     .filter(({ f, parts }) => (isPdf(f) || isText(f)) && !parts.some(HIDDEN))
     .sort((a, b) => collator.compare(a.parts.join('/'), b.parts.join('/')));
   for (const { f, parts } of list) {
     const name = parts.length > 1 ? parts[0] : '';
-    if (!out.has(name)) out.set(name, { name, files: [], sectionOf: new Map() });
-    const g = out.get(name);
+    let g = out.get(name);
+    if (!g) {
+      g = { name, files: [], sectionOf: new Map() };
+      out.set(name, g);
+    }
     g.files.push(f);
     const sub = parts.slice(1, -1);
     g.sectionOf.set(f, sub.length ? sub.join(' / ') : null);
@@ -221,14 +400,16 @@ export function folderShelves(files, pathOf = (f) => f.webkitRelativePath || f.n
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 /** Every file under the folders dropped on the page (desktop browsers), as [File, "Folder/Sub/file.pdf"]. */
-export async function filesFromDrop(items) {
-  const entries = [...items].map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null)).filter(Boolean);
-  const out = [];
-  const readAll = (dir) =>
+export async function filesFromDrop(items: Iterable<DropItemLike>): Promise<DropResult> {
+  const entries = [...items]
+    .map((it) => (it.webkitGetAsEntry ? it.webkitGetAsEntry() : null))
+    .filter((e): e is DropFileEntry => !!e);
+  const out: [File, string][] = [];
+  const readAll = (dir: DropFileEntry): Promise<DropFileEntry[]> =>
     new Promise((resolve) => {
       const reader = dir.createReader();
-      const all = [];
-      const more = () =>
+      const all: DropFileEntry[] = [];
+      const more = (): void =>
         reader.readEntries(
           (batch) => {
             if (!batch.length) return resolve(all);
@@ -239,9 +420,9 @@ export async function filesFromDrop(items) {
         );
       more();
     });
-  const walk = async (entry, path) => {
+  const walk = async (entry: DropFileEntry, path: string): Promise<void> => {
     if (entry.isFile) {
-      const file = await new Promise((res) => entry.file(res, () => res(null)));
+      const file = await new Promise<File | null>((res) => entry.file(res, () => res(null)));
       if (file) out.push([file, path + entry.name]);
     } else if (entry.isDirectory && !HIDDEN(entry.name)) {
       for (const child of await readAll(entry)) await walk(child, `${path}${entry.name}/`);
@@ -252,7 +433,7 @@ export async function filesFromDrop(items) {
 }
 
 /** Map a point in the book's page box (u across, v down) to PDF user space for this page. */
-function boxToPdf(u, v, page, boxAspect) {
+function boxToPdf(u: number, v: number, page: PdfLibPage, boxAspect: number): { X: number; Y: number; boxW: number } {
   const crop = page.getCropBox();
   const rot = ((page.getRotation().angle % 360) + 360) % 360;
   // size of the page as displayed (rotation applied)
@@ -266,8 +447,8 @@ function boxToPdf(u, v, page, boxAspect) {
   else fw = pageAspect / boxAspect;
   const pu = (u - (1 - fw) / 2) / fw;
   const pv = (v - (1 - fh) / 2) / fh;
-  let X;
-  let Y;
+  let X: number;
+  let Y: number;
   switch (rot) {
     case 90:
       X = crop.x + pv * crop.width;
@@ -288,16 +469,16 @@ function boxToPdf(u, v, page, boxAspect) {
   return { X, Y, boxW: vw / fw };
 }
 
-export async function exportAnnotated(meta) {
-  const lib = await import('../vendor/pdf-lib/pdf-lib.esm.min.js');
+export async function exportAnnotated(meta: LibraryBookMeta): Promise<ExportResult> {
+  const lib = (await import('../vendor/pdf-lib/pdf-lib.esm.min.js')) as unknown as PdfLibExportModule;
   const { PDFName, ReadingDirection, rgb, BlendMode } = lib;
-  const blob = await store.getFile(meta.id);
+  const blob = await GET_FILE(meta.id);
   if (!blob) throw new Error('The PDF file is missing.');
   const bytes = await blob.arrayBuffer();
-  const marks = await store.getMarks(meta.id);
-  const d = bookDims(meta.pages, meta.aspect);
+  const marks = await GET_MARKS(meta.id);
+  const d = BOOK_DIMS(meta.pages, meta.aspect);
   const boxAspect = d.Wp / d.Hp;
-  const pdf = await loadPdf(lib, bytes);
+  const pdf = await loadPdf<PdfLibDoc>(lib, bytes);
   let count = 0;
   for (const [pageNum, strokes] of marks) {
     const own = realPage(meta, pageNum);
@@ -311,9 +492,9 @@ export async function exportAnnotated(meta) {
     const H = W / boxAspect;
     for (const s of strokes) {
       if (!s.pts || s.pts.length < 2) continue;
-      const look = strokeLook(s);
+      const look = STROKE_LOOK(s);
       let path = '';
-      for (const poly of strokePolygons(s, W, H)) {
+      for (const poly of STROKE_POLYGONS(s, W, H)) {
         for (let i = 0; i < poly.length; i += 2) {
           const u = poly[i] / W;
           const v = poly[i + 1] / H;

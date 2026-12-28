@@ -6,7 +6,7 @@
 // under the other, make it a page of the book, whatever its colour.
 // (Measured on scans of real books, with their covers and with a leaf from inside in the cover's place: ANALYSIS.md §47.)
 
-import { renderPageToCanvas, rgbToHsl } from './pdfdoc.js';
+import { renderPageToCanvas, rgbToHsl } from './pdfdoc.ts';
 import { OPS, Util } from '../vendor/pdfjs/pdf.min.mjs';
 import { pdfNames, printedNumbers, readPage } from './text.js';
 

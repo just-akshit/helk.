@@ -1,7 +1,7 @@
 // Someone else to paint the pages to come: a worker with the PDF open for itself (painter-worker.ts). Painting one takes the
 // processor a tenth of a second or two, more for a scan, and on the main thread the book would stand still meanwhile. Only
 // where that is needed (PAINTS_ITSELF); and where it doesn't work out, pages are painted here as they always were (pages.js).
-import { PAINTS_ITSELF } from './pdfdoc.js';
+import { PAINTS_ITSELF } from './pdfdoc.ts';
 
 const LARGE = 150e6; // (it has the file in memory once more)
 

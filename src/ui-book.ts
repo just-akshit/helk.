@@ -5,7 +5,7 @@ import { clamp } from './anim.ts';
 import { drawStroke, inkSettings } from './ink.js';
 import * as store from './store.js';
 import { firstInside, pageOf } from './leaves.ts';
-import { notesOn } from './textmarks.js';
+import { notesOn } from './textmarks.ts';
 import { $, esc, field, typing } from './ui-common.ts';
 import { wordsUnder } from './words.js';
 import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from './notes.ts';

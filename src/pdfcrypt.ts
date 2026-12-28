@@ -5,12 +5,119 @@
 //
 // The standard security handler, ISO 32000-2, 7.6: RC4 and AES-128 (V 1, 2, 4), AES-256 (V 5).
 
-const PAD = Uint8Array.from([
+type Bytes = Uint8Array<ArrayBuffer>;
+type CipherKind = 'rc4' | 'aes' | 'aes256';
+
+interface UnlockInfo {
+  key: Bytes;
+  streams: CipherKind | null;
+  strings: CipherKind | null;
+  meta: boolean;
+}
+
+export interface PdfRef {
+  objectNumber: number;
+  generationNumber: number;
+}
+
+interface PdfNumberLike {
+  asNumber(): number;
+}
+
+interface PdfBoolLike {
+  asBoolean(): boolean;
+}
+
+interface PdfStringLike {
+  asBytes(): ArrayLike<number>;
+}
+
+interface PdfArrayLike {
+  size(): number;
+  get(index: number): PdfObjectLike;
+  set(index: number, value: PdfObjectLike): void;
+  lookup(index: number): PdfObjectLike;
+}
+
+interface PdfDictLike {
+  has(key: PdfObjectLike): boolean;
+  lookup(key: PdfObjectLike): PdfObjectLike | undefined;
+  entries(): Iterable<[PdfObjectLike, PdfObjectLike]>;
+  set(key: PdfObjectLike, value: PdfObjectLike): void;
+}
+
+interface PdfRawStreamLike {
+  dict: PdfDictLike;
+  contents: Bytes;
+}
+
+type PdfObjectLike =
+  | PdfNumberLike
+  | PdfBoolLike
+  | PdfStringLike
+  | PdfArrayLike
+  | PdfDictLike
+  | PdfRawStreamLike
+  | PdfRef
+  | object;
+
+interface PdfTrailerInfo {
+  Encrypt?: PdfRef;
+  ID?: PdfRef | PdfObjectLike;
+}
+
+interface PdfContextLike {
+  trailerInfo: PdfTrailerInfo;
+  lookup(ref: PdfObjectLike | undefined): PdfObjectLike | undefined;
+  assign(ref: PdfRef, object: PdfObjectLike): void;
+}
+
+interface PdfParserLike {
+  context: PdfContextLike;
+  shouldWaitForTick?: unknown;
+  parseIndirectObject(): Promise<PdfRef>;
+  parseIndirectObjectHeader(): PdfRef;
+  skipWhitespaceAndComments(): void;
+  parseObject(): PdfObjectLike;
+  matchKeyword(keyword: number[]): void;
+  parseDocument(): Promise<unknown>;
+}
+
+export interface PdfLibCryptModule {
+  PDFDocument: {
+    new (context: PdfContextLike, ignoreEncryption: boolean, updateMetadata: boolean): unknown;
+    load(bytes: Bytes, opts: { updateMetadata: boolean }): Promise<unknown>;
+  };
+  PDFName: { of(name: string): PdfObjectLike };
+  PDFNumber: new (...args: never[]) => PdfNumberLike;
+  PDFBool: new (...args: never[]) => PdfBoolLike;
+  PDFDict: new (...args: never[]) => PdfDictLike;
+  PDFArray: new (...args: never[]) => PdfArrayLike;
+  PDFString: new (...args: never[]) => PdfStringLike;
+  PDFHexString: {
+    new (...args: never[]): PdfStringLike;
+    of(hex: string): PdfStringLike;
+  };
+  PDFRawStream: {
+    new (...args: never[]): PdfRawStreamLike;
+    of(dict: PdfDictLike, contents: Bytes): PdfRawStreamLike;
+  };
+  PDFParser: new (bytes: Bytes, parseSpeed: number, throwOnInvalidObject: boolean, capNumbers: boolean) => PdfParserLike;
+  PDFObjectStreamParser: {
+    forStream(stream: PdfObjectLike, shouldWaitForTick?: unknown): { parseIntoContext(): Promise<unknown> };
+  };
+  PDFXRefStreamParser: {
+    forStream(stream: PdfObjectLike): { parseIntoContext(): unknown };
+  };
+  ParseSpeeds: { Slow: number };
+}
+
+const PAD: Bytes = Uint8Array.from([
   0x28, 0xbf, 0x4e, 0x5e, 0x4e, 0x75, 0x8a, 0x41, 0x64, 0x00, 0x4e, 0x56, 0xff, 0xfa, 0x01, 0x08, 0x2e, 0x2e, 0x00, 0xb6, 0xd0, 0x68, 0x3e, 0x80, 0x2f, 0x0c, 0xa9, 0xfe, 0x64, 0x53, 0x69, 0x7a,
 ]);
 
 // ------------------------------------------------------------------ the ciphers
-const join = (...parts) => {
+const join = (...parts: Uint8Array[]): Bytes => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -19,7 +126,7 @@ const join = (...parts) => {
   }
   return out;
 };
-const same = (a, b, n) => {
+const same = (a: Uint8Array, b: Uint8Array, n: number): boolean => {
   if (a.length < n || b.length < n) return false;
   for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -28,7 +135,7 @@ const same = (a, b, n) => {
 const SHIFT = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
 const SINES = Uint32Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32));
 /** (The browser's own crypto has no MD5, which the older kinds are keyed with.) */
-function md5(data) {
+function md5(data: Uint8Array): Bytes {
   const size = ((data.length + 8) >> 6) + 1;
   const all = new Uint8Array(size * 64);
   all.set(data);
@@ -41,8 +148,8 @@ function md5(data) {
     let [a, b, c, d] = [a0, b0, c0, d0];
     for (let i = 0; i < 64; i++) {
       const round = i >> 4;
-      let f;
-      let g;
+      let f: number;
+      let g: number;
       if (round === 0) [f, g] = [(b & c) | (~b & d), i];
       else if (round === 1) [f, g] = [(d & b) | (~d & c), (5 * i + 1) & 15];
       else if (round === 2) [f, g] = [b ^ c ^ d, (3 * i + 5) & 15];
@@ -62,7 +169,7 @@ function md5(data) {
   return out;
 }
 
-function rc4(key, data) {
+function rc4(key: Uint8Array, data: Uint8Array): Bytes {
   const s = Uint8Array.from({ length: 256 }, (_, i) => i);
   for (let i = 0, j = 0; i < 256; i++) {
     j = (j + s[i] + key[i % key.length]) & 255;
@@ -78,13 +185,13 @@ function rc4(key, data) {
   return out;
 }
 
-const aesKey = (key) => crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt', 'decrypt']);
+const aesKey = (key: Bytes): Promise<CryptoKey> => crypto.subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt', 'decrypt']);
 /** AES-CBC, whole blocks as they are. */
-async function aesEncrypt(key, iv, data) {
+async function aesEncrypt(key: Bytes, iv: Bytes, data: Bytes): Promise<Bytes> {
   const out = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-CBC', iv }, await aesKey(key), data));
   return out.subarray(0, data.length); // (less the block of padding)
 }
-async function aesDecrypt(key, iv, data) {
+async function aesDecrypt(key: Bytes, iv: Bytes, data: Bytes): Promise<Bytes> {
   if (!data.length) return data;
   // (the browser insists on padding: a block of it is put after the last one, and taken off again by the browser)
   const k = await aesKey(key);
@@ -92,7 +199,7 @@ async function aesDecrypt(key, iv, data) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-CBC', iv }, k, join(data, new Uint8Array(more))));
 }
 /** As a PDF keeps it: the starting block first, padding at the end. */
-async function aesOpen(key, data) {
+async function aesOpen(key: Bytes, data: Bytes): Promise<Bytes> {
   const whole = data.length - (data.length % 16);
   if (whole < 32) return new Uint8Array(0);
   const out = await aesDecrypt(key, data.slice(0, 16), data.slice(16, whole));
@@ -100,12 +207,12 @@ async function aesOpen(key, data) {
   return pad >= 1 && pad <= 16 ? out.slice(0, -pad) : out;
 }
 
-const sha = async (bits, data) => new Uint8Array(await crypto.subtle.digest(`SHA-${bits}`, data));
+const sha = async (bits: number, data: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest(`SHA-${bits}`, data));
 /** Revision 6's hash (algorithm 2.B), for an empty user password. */
-async function hardHash(salt) {
+async function hardHash(salt: Bytes): Promise<Bytes> {
   let k = await sha(256, salt);
   for (let i = 0, last = 0; i < 64 || last > i - 32; i++) {
-    const block = join(...Array(64).fill(k));
+    const block = join(...Array<Bytes>(64).fill(k));
     const e = await aesEncrypt(k.slice(0, 16), k.slice(16, 32), block);
     let sum = 0;
     for (let n = 0; n < 16; n++) sum += e[n];
@@ -122,15 +229,17 @@ class Locked extends Error {
   }
 }
 
+const CFM_KIND: Record<string, CipherKind | undefined> = { '/V2': 'rc4', '/AESV2': 'aes', '/AESV3': 'aes256' };
+
 /** What an /Encrypt dictionary says: { key, streams, strings (how each is scrambled: 'rc4', 'aes', 'aes256' or null), meta }. */
-async function unlock(lib, dict, id) {
+async function unlock(lib: PdfLibCryptModule, dict: PdfDictLike, id: Bytes): Promise<UnlockInfo> {
   const { PDFName, PDFNumber, PDFDict, PDFBool, PDFString, PDFHexString } = lib;
-  const get = (d, name) => d.lookup(PDFName.of(name));
-  const num = (name, or = 0) => {
+  const get = (d: PdfDictLike, name: string): PdfObjectLike | undefined => d.lookup(PDFName.of(name));
+  const num = (name: string, or = 0): number => {
     const x = get(dict, name);
     return x instanceof PDFNumber ? x.asNumber() : or;
   };
-  const bytes = (name) => {
+  const bytes = (name: string): Bytes => {
     const x = get(dict, name);
     if (x instanceof PDFString || x instanceof PDFHexString) return Uint8Array.from(x.asBytes());
     throw new Locked();
@@ -142,17 +251,17 @@ async function unlock(lib, dict, id) {
   const metaFlag = get(dict, 'EncryptMetadata');
   const meta = !(metaFlag instanceof PDFBool && !metaFlag.asBoolean());
 
-  let streams = 'rc4';
-  let strings = 'rc4';
+  let streams: CipherKind | null = 'rc4';
+  let strings: CipherKind | null = 'rc4';
   if (V >= 4) {
     const filters = get(dict, 'CF');
-    const how = (name) => {
+    const how = (name: string): CipherKind | null => {
       const which = get(dict, name);
       if (!which || which === PDFName.of('Identity')) return null;
       const f = filters instanceof PDFDict && filters.lookup(which);
       const cfm = f instanceof PDFDict && get(f, 'CFM');
       if (cfm === PDFName.of('None')) return null;
-      const kind = { '/V2': 'rc4', '/AESV2': 'aes', '/AESV3': 'aes256' }[String(cfm)];
+      const kind = CFM_KIND[String(cfm)];
       if (!kind) throw new Locked();
       return kind;
     };
@@ -163,7 +272,7 @@ async function unlock(lib, dict, id) {
   if (V === 5) {
     const check = U.slice(32, 40);
     const salt = U.slice(40, 48);
-    const hash = R >= 6 ? hardHash : (s) => sha(256, s);
+    const hash = R >= 6 ? hardHash : (s: Bytes) => sha(256, s);
     if (!same(await hash(check), U, 32)) throw new Locked();
     return { key: await aesDecrypt(await hash(salt), new Uint8Array(16), bytes('UE').slice(0, 32)), streams, strings, meta };
   }
@@ -174,7 +283,7 @@ async function unlock(lib, dict, id) {
   let key = md5(join(PAD, bytes('O').slice(0, 32), p, id, R >= 4 && !meta ? Uint8Array.of(255, 255, 255, 255) : new Uint8Array(0)));
   if (R >= 3) for (let i = 0; i < 50; i++) key = md5(key.slice(0, n));
   key = key.slice(0, n);
-  let test;
+  let test: Bytes;
   if (R >= 3) {
     test = md5(join(PAD, id));
     for (let i = 0; i < 20; i++) test = rc4(key.map((b) => b ^ i), test);
@@ -185,7 +294,7 @@ async function unlock(lib, dict, id) {
 
 // ------------------------------------------------------------------ the file
 /** Is there anything of the kind in the file? (Its name can only stand in the open: a trailer is never scrambled.) */
-function mentions(bytes, word) {
+function mentions(bytes: Uint8Array, word: string): boolean {
   const w = new TextEncoder().encode(word);
   for (let i = bytes.indexOf(w[0]); i >= 0; i = bytes.indexOf(w[0], i + 1)) {
     let k = 1;
@@ -196,15 +305,19 @@ function mentions(bytes, word) {
 }
 
 /** Read a file object by object, `take(ref, object)` for each: what it returns is kept (null: it is left out). */
-function read(lib, bytes, take) {
+function read(
+  lib: PdfLibCryptModule,
+  bytes: Bytes,
+  take: (ref: PdfRef, object: PdfObjectLike) => PdfObjectLike | null | Promise<PdfObjectLike | null>,
+): Promise<PdfContextLike> {
   const { PDFParser, PDFRawStream, PDFName, PDFObjectStreamParser, PDFXRefStreamParser, ParseSpeeds } = lib;
   const parser = new PDFParser(bytes, ParseSpeeds.Slow, false, false);
   const { context } = parser;
   // (as pdf-lib's own does it, with `take` between reading an object and keeping it)
-  parser.parseIndirectObject = async function () {
+  parser.parseIndirectObject = async function (this: PdfParserLike): Promise<PdfRef> {
     const ref = this.parseIndirectObjectHeader();
     this.skipWhitespaceAndComments();
-    let object = this.parseObject();
+    let object: PdfObjectLike | null = this.parseObject();
     this.skipWhitespaceAndComments();
     this.matchKeyword([...'endobj'].map((c) => c.charCodeAt(0)));
     const type = object instanceof PDFRawStream ? object.dict.lookup(PDFName.of('Type')) : null;
@@ -224,37 +337,44 @@ function read(lib, bytes, take) {
 /**
  * A PDF for pdf-lib to work on, unscrambled if it has to be. `lib`: pdf-lib. What is saved from it is not encrypted.
  */
-export async function loadPdf(lib, bytes) {
+export async function loadPdf<T = unknown>(lib: PdfLibCryptModule, input: ArrayBuffer | Uint8Array): Promise<T> {
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFString, PDFHexString, PDFRawStream } = lib;
-  bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (!mentions(bytes, '/Encrypt')) return PDFDocument.load(bytes, { updateMetadata: false });
+  const bytes: Bytes = input instanceof Uint8Array ? (input.slice() as Bytes) : new Uint8Array(input.slice(0));
+  if (!mentions(bytes, '/Encrypt')) return (await PDFDocument.load(bytes, { updateMetadata: false })) as T;
 
   // once for the key (what is packed in object streams can't be read yet; the key never is)
-  const isPack = (o) => o instanceof PDFRawStream && o.dict.lookup(PDFName.of('Type')) === PDFName.of('ObjStm');
-  const { trailerInfo, ...first } = await read(lib, bytes, (_, o) => (isPack(o) ? null : o)).then((c) => ({ trailerInfo: c.trailerInfo, lookup: (x) => c.lookup(x) }));
+  const isPack = (o: PdfObjectLike): boolean => o instanceof PDFRawStream && o.dict.lookup(PDFName.of('Type')) === PDFName.of('ObjStm');
+  const { trailerInfo, ...first } = await read(lib, bytes, (_, o) => (isPack(o) ? null : o)).then((c) => ({
+    trailerInfo: c.trailerInfo,
+    lookup: (x: PdfObjectLike | undefined) => c.lookup(x),
+  }));
   const lock = trailerInfo.Encrypt && first.lookup(trailerInfo.Encrypt);
-  if (!lock) return PDFDocument.load(bytes, { updateMetadata: false });
+  if (!(lock instanceof PDFDict)) return (await PDFDocument.load(bytes, { updateMetadata: false })) as T;
   const ids = trailerInfo.ID && first.lookup(trailerInfo.ID);
-  const id = ids instanceof PDFArray && ids.size() ? Uint8Array.from(ids.lookup(0).asBytes()) : new Uint8Array(0);
+  const firstId = ids instanceof PDFArray && ids.size() ? ids.lookup(0) : null;
+  const id: Bytes = firstId instanceof PDFString || firstId instanceof PDFHexString ? Uint8Array.from(firstId.asBytes()) : new Uint8Array(0);
   const { key, streams, strings, meta } = await unlock(lib, lock, id);
 
   // … and once more with it
-  const own = new Map();
+  const own = new Map<string, Bytes>();
   /** The key of one object, by its number. */
-  const keyOf = (ref, how) => {
+  const keyOf = (ref: PdfRef, how: CipherKind): Bytes => {
     if (how === 'aes256') return key;
     const name = `${ref.objectNumber} ${ref.generationNumber} ${how}`;
-    if (!own.has(name)) {
+    let cached = own.get(name);
+    if (!cached) {
       const { objectNumber: n, generationNumber: g } = ref;
       const salt = how === 'aes' ? [0x73, 0x41, 0x6c, 0x54] : [];
       if (own.size > 8) own.clear();
-      own.set(name, md5(join(key, Uint8Array.of(n, n >> 8, n >> 16, g, g >> 8, ...salt))).slice(0, Math.min(16, key.length + 5)));
+      cached = md5(join(key, Uint8Array.of(n, n >> 8, n >> 16, g, g >> 8, ...salt))).slice(0, Math.min(16, key.length + 5));
+      own.set(name, cached);
     }
-    return own.get(name);
+    return cached;
   };
-  const open = (ref, how, data) => (!how ? data : how === 'rc4' ? rc4(keyOf(ref, how), data) : aesOpen(keyOf(ref, how), data));
-  const hex = (data) => PDFHexString.of(Array.from(data, (b) => b.toString(16).padStart(2, '0')).join(''));
-  const clear = async (ref, o) => {
+  const open = (ref: PdfRef, how: CipherKind | null, data: Bytes): Bytes | Promise<Bytes> =>
+    !how ? data : how === 'rc4' ? rc4(keyOf(ref, how), data) : aesOpen(keyOf(ref, how), data);
+  const hex = (data: Bytes): PdfStringLike => PDFHexString.of(Array.from(data, (b) => b.toString(16).padStart(2, '0')).join(''));
+  const clear = async (ref: PdfRef, o: PdfObjectLike): Promise<PdfObjectLike> => {
     if (o instanceof PDFString || o instanceof PDFHexString) return hex(await open(ref, strings, Uint8Array.from(o.asBytes())));
     if (o instanceof PDFArray) {
       for (let i = 0; i < o.size(); i++) o.set(i, await clear(ref, o.get(i)));
@@ -270,8 +390,8 @@ export async function loadPdf(lib, bytes) {
     }
     return o;
   };
-  const isLock = (ref) => ref === trailerInfo.Encrypt;
+  const isLock = (ref: PdfRef): boolean => ref === trailerInfo.Encrypt;
   const context = await read(lib, bytes, (ref, o) => (isLock(ref) ? null : clear(ref, o)));
   context.trailerInfo.Encrypt = undefined;
-  return new PDFDocument(context, false, false);
+  return new PDFDocument(context, false, false) as T;
 }

@@ -1,7 +1,7 @@
 // Paints a PDF's pages in a thread of its own, so that the one which moves the book never waits for a page (painter.ts asks
 // for them). pdf.js wants a document for two things: its typefaces, which a worker has too, and filters, which it hasn't: a
 // page that needs one (a see-through picture with a mask of greys) is handed back, to be painted on the main thread.
-import { canvasToBlob, innerMargin, marginTone, openBookPdf, ownWorker, renderPageToCanvas } from './pdfdoc.js';
+import { canvasToBlob, innerMargin, marginTone, openBookPdf, ownWorker, renderPageToCanvas } from './pdfdoc.ts';
 import { makeCanvas } from './press.ts';
 
 interface OpenPayload {

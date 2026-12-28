@@ -16,15 +16,15 @@ import { UI } from './ui.ts';
 import { Loupe } from './loupe.ts';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.ts';
-import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
+import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.ts';
 import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
-import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
+import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.ts';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
 import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.ts';
 import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.ts';
 import { PaperMaps } from './papermaps.ts';
-import { resetBook } from './textbook.js';
+import { resetBook } from './textbook.ts';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.ts';
 import { clamp, lerp } from './anim.ts';
 

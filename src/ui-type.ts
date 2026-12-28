@@ -2,9 +2,9 @@
 // first page, and the few things there are to change about one. A book lying open is set anew where it lies.
 import { ICON } from './icons.ts';
 import { PAPER_TYPES } from './paper.ts';
-import { openPdf, renderPageToCanvas } from './pdfdoc.js';
+import { openPdf, renderPageToCanvas } from './pdfdoc.ts';
 import * as store from './store.js';
-import { abandon, keepChoice, newChoice, typeset, writtenIn } from './textbook.js';
+import { abandon, keepChoice, newChoice, typeset, writtenIn } from './textbook.ts';
 import { CURIOS, START, STEPS, STYLES, TYPES, lookFor } from './type/styles.js';
 import { $, choose, esc, fill, slider } from './ui-common.ts';
 import { FACE_TILES, SKIN_TILES, tile } from './ui-pictures.ts';

@@ -4,9 +4,9 @@
 import { loadShelves, saveShelves } from './arrange.ts';
 import { fromOf, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
-import { openPdf } from './pdfdoc.js';
+import { openPdf } from './pdfdoc.ts';
 import * as store from './store.js';
-import { carry, setAlike } from './textbook.js';
+import { carry, setAlike } from './textbook.ts';
 import { unzip, zip } from './zip.ts';
 
 const VERSION = 1;
