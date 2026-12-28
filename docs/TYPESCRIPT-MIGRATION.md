@@ -17,3 +17,29 @@ Scope: first-party `src/**/*.js`, migrated one production module at a time. Runt
 | `type/era.ts` | Strict typecheck; 32 tests; production build. Two tests cover year boundaries/cache, excluded script, isolated dates, dated notes and Gutenberg fallback. | Ardia exercised actual readTxt parser → era classification for early text, cached result after year mutation and modern dated text; Settings opened/closed; no page errors. | READY TO MERGE; exact runtime parity. |
 
 The build retains existing warnings for the PDF vendor URL and large chunks. Legacy root service worker, desktop CommonJS, scripts, and vendored code are outside this source migration.
+
+## Integrated checkpoint
+
+19 production modules converted on `refactor/core-typescript`; 71 source JavaScript modules remain. The full migration is not complete.
+
+- `src/anim.ts`
+- `src/icons.ts`
+- `src/leaves.ts`
+- `src/pagestore.ts`
+- `src/textstore.ts`
+- `src/turned.ts`
+- `src/type/dta.ts`
+- `src/type/era.ts`
+- `src/type/greeknames.ts`
+- `src/type/grounds.ts`
+- `src/type/hyphen.ts`
+- `src/type/letters.ts`
+- `src/type/markup.ts`
+- `src/type/md.ts`
+- `src/type/ornaments.ts`
+- `src/type/rtl.ts`
+- `src/type/tei.ts`
+- `src/type/txt.ts`
+- `src/zip.ts`
+
+Each integrated module passed an independent Council gate. Latest TEI/DTA integration was approved at `08afd164`; independent validation: strict typecheck, 197 tests, production build. Browser checks used synthetic fixtures; they do not establish complete personal-library or mobile reader workflows. Existing PDF.js URL and bundle-size warnings remain.
