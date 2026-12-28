@@ -352,9 +352,15 @@ export function putMarks(bookId, page, strokes, opts = {}) {
   const deleted = list.length === 0;
   const stores = fromSync ? ['marks'] : ['marks', 'outbox'];
   return tx(stores, 'readwrite', (t) => {
-    const row = deleted
-      ? { key, bookId, page, strokes: [], deleted: true, updatedAt, ...(fromSync && deviceId ? { deviceId } : {}) }
-      : { key, bookId, page, strokes: list, deleted: false, updatedAt, ...(fromSync && deviceId ? { deviceId } : {}) };
+    const row = {
+      key,
+      bookId,
+      page,
+      strokes: deleted ? [] : list,
+      deleted,
+      updatedAt,
+      ...(fromSync && deviceId ? { deviceId } : {}),
+    };
     t.objectStore('marks').put(row);
     if (!fromSync) {
       t.objectStore('outbox').add({
