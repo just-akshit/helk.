@@ -108,7 +108,7 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 const root = new URL(import.meta.url);
 root.search = '';
-root.pathname = root.pathname.replace(/\/(?:js\/type|assets)\/[^/]+\.js$/, '/assets/type/');
+root.pathname = root.pathname.replace(/\/(?:js\/type|src\/type|assets)\/[^/]+\.(?:js|ts)$/, '/assets/type/');
 const dir = root.href;
 async function get(name: string): Promise<Response> {
   const r = await fetch(dir + name);
