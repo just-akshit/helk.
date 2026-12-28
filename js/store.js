@@ -38,19 +38,19 @@ function open() {
         db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       }
     };
-    req.onsuccess = () => {
-      const db = req.result;
+    const attachVersionChange = (db) => {
       db.onversionchange = () => {
         db.close();
         dbp = null;
       };
-      resolve(db);
+      return db;
     };
+    req.onsuccess = () => resolve(attachVersionChange(req.result));
     req.onerror = () => {
       // a newer version of the database (from a newer Folio) still opens, at its own version
       if (req.error && req.error.name === 'VersionError') {
         const again = indexedDB.open(DB_NAME);
-        again.onsuccess = () => resolve(again.result);
+        again.onsuccess = () => resolve(attachVersionChange(again.result));
         again.onerror = () => reject(again.error);
       } else reject(req.error);
     };
@@ -177,10 +177,11 @@ export function putOwnCover(id, blob) {
 export async function deleteBook(id) {
   drop(id);
   dropText(id);
-  const [keys, noteKeys] = await Promise.all([
+  const [keys, notes] = await Promise.all([
     tx(['marks'], 'readonly', (t) => reqP(t.objectStore('marks').index('bookId').getAllKeys(IDBKeyRange.only(id)))),
-    tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').index('bookId').getAllKeys(IDBKeyRange.only(id)))),
+    tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').index('bookId').getAll(IDBKeyRange.only(id)))),
   ]);
+  const now = Date.now();
   return tx(['books', 'files', 'covers', 'marks', 'notes'], 'readwrite', (t) => {
     t.objectStore('books').delete(id);
     t.objectStore('files').delete(id);
@@ -188,8 +189,9 @@ export async function deleteBook(id) {
     t.objectStore('covers').delete(`${id}|own`);
     const m = t.objectStore('marks');
     for (const k of keys) m.delete(k);
+    // Soft-delete notes as tombstones so deleted books' notes won't resurrect once sync is wired.
     const n = t.objectStore('notes');
-    for (const k of noteKeys) n.delete(k);
+    for (const note of notes) if (!note.deleted) n.put({ ...note, body: '', deleted: true, updatedAt: now });
   });
 }
 
