@@ -30,7 +30,7 @@ export class BookUI {
         return this.openSearch(text);
       }
       if (b.dataset.act === 'note') {
-        this.noteDraft = { page: r.pageHere(), quote: text, color: HIGHLIGHT_COLORS[0].hex };
+        this.noteDraft = { bookId: r.meta.id, page: r.pageHere(), quote: text, color: HIGHLIGHT_COLORS[0].hex };
         r.dropPicked();
         return this.openBook('notes');
       }
@@ -296,13 +296,26 @@ export class BookUI {
     box.innerHTML = '';
     box.append(typedWrap, marksWrap);
 
+    const safeHex = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c : HIGHLIGHT_COLORS[0].hex);
+
     const renderTyped = async () => {
-      const all = await store.getNotes(meta.id).catch(() => []);
+      let all = [];
+      let loadErr = '';
+      try {
+        all = await store.getNotes(meta.id);
+      } catch (err) {
+        console.error('load notes failed', err);
+        loadErr = 'Could not load notes.';
+      }
       const list = activeNotes(all);
-      const draft = this.noteDraft || { page: r.pageHere(), quote: '', color: HIGHLIGHT_COLORS[0].hex };
-      const editing = draft.editId ? all.find((n) => n.id === draft.editId) : null;
-      const pickedColor = editing ? editing.color : draft.color;
+      const draft =
+        this.noteDraft && this.noteDraft.bookId === meta.id
+          ? this.noteDraft
+          : { bookId: meta.id, page: r.pageHere(), quote: '', color: HIGHLIGHT_COLORS[0].hex };
+      const editing = draft.editId ? all.find((n) => n.id === draft.editId && !n.deleted) : null;
+      const pickedColor = safeHex(editing ? editing.color : draft.color);
       typedWrap.innerHTML = `
+        ${loadErr ? `<p class="note-body">${esc(loadErr)}</p>` : ''}
         <form class="note-form">
           ${draft.quote ? `<blockquote class="note-quote">${esc(draft.quote)}</blockquote>` : ''}
           <textarea class="note-input" rows="2" placeholder="Write a note for page ${esc(r.pageName(draft.page))}…">${esc(editing ? editing.body : '')}</textarea>
@@ -317,7 +330,7 @@ export class BookUI {
         ${list.length ? `<div class="note-head"><span>Notes (${list.length})</span><button type="button" class="note-btn" data-nact="export">Export .md</button></div>
         <ul class="note-list">${list
           .map(
-            (n) => `<li class="note-item" style="--nc:${esc(n.color)}">
+            (n) => `<li class="note-item" style="--nc:${safeHex(n.color)}">
               <div class="note-item-top">
                 <button type="button" class="n" data-page="${n.page}">p. ${esc(r.pageName(n.page))}</button>
                 <span class="note-item-btns">
@@ -368,6 +381,7 @@ export class BookUI {
           const target = all.find((n) => n.id === b.dataset.nedit);
           if (!target) return;
           this.noteDraft = {
+            bookId: meta.id,
             editId: target.id,
             page: target.page,
             quote: target.anchor && target.anchor.kind === 'text' ? target.anchor.quote : '',

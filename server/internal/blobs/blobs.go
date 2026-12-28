@@ -38,10 +38,16 @@ type LocalDiskStore struct {
 	Dir string
 }
 
-// NewLocalDiskStore creates the blob directory if needed and returns a LocalDiskStore.
+// NewLocalDiskStore creates the blob directory if needed, sweeps orphaned temp files,
+// and returns a LocalDiskStore.
 func NewLocalDiskStore(dir string) (*LocalDiskStore, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("create blob dir: %w", err)
+	}
+	if matches, err := filepath.Glob(filepath.Join(dir, ".upload-*")); err == nil {
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
 	}
 	return &LocalDiskStore{Dir: dir}, nil
 }
@@ -159,13 +165,26 @@ func (h *Handler) HandleHead(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandlePut streams a blob to storage and verifies its SHA-256 matches the URL.
+// Short-circuits immediately if the blob already exists (idempotent deduplication).
 func (h *Handler) HandlePut(w http.ResponseWriter, r *http.Request) {
 	hash := r.PathValue("sha256")
 	if !sha256Hex.MatchString(hash) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid sha256 hash"})
 		return
 	}
+	if exists, err := h.Store.Exists(hash); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	} else if exists {
+		writeJSON(w, http.StatusOK, map[string]any{"sha256": hash, "deduplicated": true})
+		return
+	}
 	n, err := h.Store.Put(hash, http.MaxBytesReader(w, r.Body, h.maxBytes()))
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "blob exceeds max allowed size"})
+		return
+	}
 	if errors.Is(err, ErrHashMismatch) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "uploaded bytes do not match sha256"})
 		return

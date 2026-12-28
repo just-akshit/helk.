@@ -63,7 +63,7 @@ export interface InkStroke {
   id: string;
   bookId: string;
   page: number;
-  tool: 'pen' | 'pencil' | 'marker' | 'eraser';
+  tool: 'pen' | 'pencil' | 'yellow' | 'pink' | 'eraser';
   color?: string;
   size?: number;
   pts: number[];
