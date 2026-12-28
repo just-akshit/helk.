@@ -5,19 +5,56 @@
 
 import { castOf } from './casts.ts';
 
-const flat = (s) => s.normalize('NFD').replace(/[\p{M}\s.’'ʹ]+/gu, '').toLowerCase().replace(/ς/g, 'σ');
+interface SceneSeg {
+  no: number;
+  len: number;
+  on: boolean;
+  who: string;
+}
 
-let known = null;
-export const setScenes = (text) => (known = text.split('\n'));
-export const haveScenes = () => !!known;
+interface PlayRun {
+  t?: string;
+}
 
-const cache = new Map();
+export interface PlayRow {
+  t?: string;
+  runs?: PlayRun[];
+  stage?: boolean;
+  prose?: boolean;
+  who?: string;
+  enter?: string;
+  sure?: number;
+  half?: boolean;
+  about?: number;
+  brief?: string;
+  strophe?: string;
+  gap?: boolean;
+}
+
+interface PlayStory {
+  lang?: string | null;
+  title?: string | null;
+  subtitle?: string | null;
+  author?: string | null;
+}
+
+type AlongEntry = [number, number, number];
+type AlongStep = [number, number, number, number];
+
+const flat = (s: string): string => s.normalize('NFD').replace(/[\p{M}\s.’'ʹ]+/gu, '').toLowerCase().replace(/ς/g, 'σ');
+
+let known: string[] | null = null;
+export const setScenes = (text: string): string[] => (known = text.split('\n'));
+export const haveScenes = (): boolean => !!known;
+
+const cache = new Map<number, SceneSeg[]>();
 /** The pieces of the lines of a play: [{ no, len, on (goes on in the same line), who (a name, where one begins to speak) }] */
-function scene(k) {
-  if (cache.has(k)) return cache.get(k);
-  const [people, s] = known[k].split('\t');
+function scene(k: number): SceneSeg[] {
+  const hit = cache.get(k);
+  if (hit) return hit;
+  const [people, s] = known![k].split('\t');
   const names = people.split('|');
-  const out = [];
+  const out: SceneSeg[] = [];
   let no = 0;
   let on = false;
   let who = '';
@@ -40,16 +77,16 @@ function scene(k) {
   return out;
 }
 
-const lettersOf = (s) => (s.normalize('NFD').match(/\p{L}/gu) || []).length;
+const lettersOf = (s: string): number => (s.normalize('NFD').match(/\p{L}/gu) || []).length;
 
 /** A text cut into pieces of so many letters each, between its words; null if there aren't words enough. */
-function cutUp(t, lens) {
+function cutUp(t: string, lens: number[]): string[] | null {
   const words = t.match(/\S+\s*/g) || [];
   if (words.length < lens.length) return null;
   const own = words.map(lettersOf);
   const all = own.reduce((a, b) => a + b, 0);
   const scale = all / (lens.reduce((a, b) => a + b, 0) || 1);
-  const out = [];
+  const out: string[] = [];
   let w = 0;
   let sum = 0;
   let want = 0;
@@ -67,12 +104,12 @@ function cutUp(t, lens) {
  * text's pieces i0…i1 being the play's j0…j1 (one of the two may be nothing); null if they don't fit. by(i, j): what it costs
  * that piece i begins with line j, if more is known of them than how long they are.
  */
-function along(len, segs, by = null) {
+function along(len: number[], segs: SceneSeg[], by: ((i: number, j: number) => number) | null = null): AlongStep[] | null {
   const N = len.length;
   const J = segs.length;
-  const at = Array.from({ length: N + 1 }, () => new Map());
+  const at = Array.from({ length: N + 1 }, () => new Map<number, AlongEntry>());
   at[0].set(0, [0, -1, -1]);
-  const put = (i, j, c, a, b) => {
+  const put = (i: number, j: number, c: number, a: number, b: number) => {
     const had = at[i].get(j);
     if (!had || had[0] > c) at[i].set(j, [c, a, b]);
   };
@@ -111,9 +148,9 @@ function along(len, segs, by = null) {
   }
   const end = at[N].get(J);
   if (!end || end[0] > 6 + 0.2 * len.reduce((a, b) => a + b, 0)) return null;
-  const way = [];
+  const way: AlongStep[] = [];
   for (let i = N, j = J; i > 0 || j > 0; ) {
-    const [, a, b] = at[i].get(j);
+    const [, a, b] = at[i].get(j)!;
     way.push([a, i, b, j]);
     [i, j] = [a, b];
   }
@@ -125,15 +162,15 @@ function along(len, segs, by = null) {
  * between two of them, where there are fewer lines than there should be, are they cut apart. Of a text without names it is
  * said who speaks; “Πο.”, which may be two people, is the one who speaks there.
  */
-export function restore(raw, story) {
+export function restore(raw: PlayRow[], story: PlayStory): PlayRow[] {
   if (!known || story.lang !== 'grc') return raw;
   const cast = castOf(story);
   if (!cast || !known[cast.key]) return raw;
   const items = raw.map((r, i) => ({ r, i })).filter(({ r }) => (r.t !== undefined || r.runs) && !r.stage && !r.prose);
   if (items.length < 40) return raw;
-  const said = (r) => (r.t !== undefined ? r.t : r.runs.map((x) => x.t || '').join(''));
+  const said = (r: PlayRow): string => (r.t !== undefined ? r.t : (r.runs || []).map((x) => x.t || '').join(''));
   const segs = scene(cast.key);
-  const from = (n) => {
+  const from = (n: number): number => {
     // (the first line of the play with this number, or the next)
     let a = 0;
     let b = segs.length;
@@ -146,16 +183,16 @@ export function restore(raw, story) {
   };
   const len = items.map(({ r }) => lettersOf(said(r)));
   const spoken = raw.filter((r) => r.who || r.enter).length > 12;
-  const now = new Map(); // place in raw → what stands there now
-  const place = new Map(items.map(({ i }, k) => [i, k]));
+  const now = new Map<number, PlayRow[]>(); // place in raw → what stands there now
+  const place = new Map<number, number>(items.map(({ i }, k) => [i, k]));
 
   // from one certain number to the next higher one
-  const marks = [];
+  const marks: { i: number; n: number }[] = [];
   items.forEach(({ r }, i) => r.sure && !r.half && (!marks.length || r.sure > marks[marks.length - 1].n) && marks.push({ i, n: r.sure }));
   if (marks.length && marks[0].i > 0 && marks[0].n > 1) marks.unshift({ i: 0, n: 1 });
   if (!marks.length) marks.push({ i: 0, n: 1 });
   // (numbers that say only about where a speech stands: all of it at once, by its speeches)
-  let by = null;
+  let by: ((i: number, j: number) => number) | null = null;
   if (items.some(({ r }) => r.about)) {
     marks.splice(0, marks.length, { i: 0, n: 1 });
     const own = items.map(({ r }) => flat(r.who || '').slice(0, 2));
@@ -167,7 +204,7 @@ export function restore(raw, story) {
       if (at >= 0) who = '';
     });
     const his = segs.map((s) => flat(s.who || '').slice(0, 2));
-    by = (i, j) => {
+    by = (i: number, j: number): number => {
       const { about } = items[i].r;
       const d = about ? segs[j].no - about : 0;
       return (d < 0 ? Math.min(150, -4 * d) : d > 3 ? Math.min(150, 4 * (d - 3)) : 0.3 * d) + (own[i] ? (his[j] ? (his[j] === own[i] ? 0 : 5) : 7) : his[j] ? 5 : 0);
@@ -190,7 +227,7 @@ export function restore(raw, story) {
       if (i1 === i0 || j1 === j0) continue;
       const s0 = part[j0];
       const { r, i } = mine[i0];
-      const name = (s) => (!spoken && s.who ? { who: s.who } : {});
+      const name = (s: SceneSeg): Partial<PlayRow> => (!spoken && s.who ? { who: s.who } : {});
       // (shorter lines than in the play: the first has its number)
       if (i1 - i0 > 1) {
         for (let q = i0; q < i1; q++) now.set(mine[q].i, [{ ...mine[q].r, sure: q === i0 && !s0.on ? s0.no : 0, half: q === i0 ? s0.on || mine[q].r.half : mine[q].r.half }]);
@@ -203,7 +240,17 @@ export function restore(raw, story) {
         now.set(i, [{ ...r, sure: on ? 0 : s0.no, half: on, ...(r.who ? {} : name(s0)) }]);
         continue;
       }
-      now.set(i, cut.map((t, q) => ({ ...r, t, sure: (q ? bits[q].on : on) ? 0 : bits[q].no, half: q ? bits[q].on : on, ...(q ? { who: undefined, brief: '', strophe: '', gap: false } : {}), ...((q || !r.who) && name(bits[q])) })));
+      now.set(
+        i,
+        cut.map((t, q) => ({
+          ...r,
+          t,
+          sure: (q ? bits[q].on : on) ? 0 : bits[q].no,
+          half: q ? bits[q].on : on,
+          ...(q ? { who: undefined, brief: '', strophe: '', gap: false } : {}),
+          ...((q || !r.who) && name(bits[q])),
+        })),
+      );
     }
   });
   const out = raw.flatMap((r, i) => now.get(i) || [r]);
@@ -213,17 +260,17 @@ export function restore(raw, story) {
 
   // “Πο.” is Πολυξένη here and Πολυμήστωρ there
   const names = cast.names.map((x) => flat(x.n));
-  const two = new Map();
-  const several = (b) => {
+  const two = new Map<string, boolean>();
+  const several = (b: string): boolean => {
     if (!two.has(b)) two.set(b, names.filter((n) => n.startsWith(flat(b))).length > 1);
-    return two.get(b);
+    return two.get(b)!;
   };
   let no = 0;
   return out.map((r) => {
     if (r.sure) no = r.sure;
     else if (r.t !== undefined && !r.half && !r.stage) no++;
     if (!r.brief || !several(r.brief) || !no) return r;
-    let hit = null;
+    let hit: SceneSeg | null = null;
     for (let j = from(no - 2); j < segs.length && segs[j].no <= no + 2; j++) {
       const s = segs[j];
       if (s.who && flat(s.who).startsWith(flat(r.brief)) && (!hit || Math.abs(s.no - no) < Math.abs(hit.no - no))) hit = s;

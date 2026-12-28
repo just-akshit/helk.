@@ -11,11 +11,63 @@
 const FORCED = -10000;
 const NEVER = 10000;
 
+export interface LineItem {
+  w?: number;
+  s?: number;
+  y?: number;
+  z?: number;
+  f?: number;
+  p?: number;
+  h?: number;
+  hl?: number;
+  hr?: number;
+}
+
+export interface WidthFn {
+  (line: number): number;
+  steady?: boolean;
+}
+
+export interface LineBreak {
+  a: number;
+  b: number;
+  r: number;
+}
+
+export type LineList = LineBreak[] & { dem?: number };
+
+export interface BreakOptions {
+  most?: number;
+  give?: number;
+  hyphen?: number;
+  loose?: number;
+  last?: number;
+}
+
+interface SolveOptions {
+  most: number;
+  give: number;
+  hyphen: number;
+  loose?: number;
+  last?: number;
+}
+
+interface ActiveNode {
+  at: number;
+  start: number;
+  line: number;
+  fit: number;
+  dem: number;
+  h: number;
+  r: number;
+  prev: ActiveNode | null;
+}
+
 /**
  * @returns [{ a, b, r }] lines: items a … b (b: the break it ends with), r: how far the spaces are stretched (> 0) or shrunk,
  *   as a share of what they may; or null if it can't be done within `most`.
  */
-function solve(items, widthOf, { most, give, hyphen, loose = 0, last = 0 }) {
+function solve(items: LineItem[], widthOf: WidthFn, { most, give, hyphen, loose = 0, last = 0 }: SolveOptions): LineList | null {
   const n = items.length;
   const W = new Float64Array(n + 1);
   const Y = new Float64Array(n + 1);
@@ -25,26 +77,26 @@ function solve(items, widthOf, { most, give, hyphen, loose = 0, last = 0 }) {
   for (let i = 0; i < n; i++) {
     const it = items[i];
     const br = it.p !== undefined;
-    W[i + 1] = W[i] + (br ? 0 : it.w);
-    Y[i + 1] = Y[i] + (it.s ? (it.f ? 0 : it.y) : 0);
+    W[i + 1] = W[i] + (br ? 0 : it.w || 0);
+    Y[i + 1] = Y[i] + (it.s ? (it.f ? 0 : it.y || 0) : 0);
     F[i + 1] = F[i] + (it.s && it.f ? 1 : 0);
-    Z[i + 1] = Z[i] + (it.s ? it.z : 0);
-    T[i + 1] = T[i] + (it.s || br ? 0 : it.w);
+    Z[i + 1] = Z[i] + (it.s ? it.z || 0 : 0);
+    T[i + 1] = T[i] + (it.s || br ? 0 : it.w || 0);
   }
   // where a line that starts after break i begins
-  const from = (i) => {
+  const from = (i: number): number => {
     let k = i + 1;
-    while (k < n && (items[k].s || (items[k].p !== undefined && items[k].p > FORCED))) k++;
+    while (k < n && (items[k].s || (items[k].p !== undefined && items[k].p! > FORCED))) k++;
     return k;
   };
-  let active = [{ at: -1, start: 0, line: 0, fit: 1, dem: 0, h: 0, prev: null }];
+  let active: ActiveNode[] = [{ at: -1, start: 0, line: 0, fit: 1, dem: 0, h: 0, r: 0, prev: null }];
   for (let i = 0; i < n; i++) {
     const it = items[i];
-    const isBreak = it.p !== undefined ? it.p < NEVER : it.s && i > 0 && !items[i - 1].s && items[i - 1].p === undefined;
+    const isBreak = it.p !== undefined ? it.p < NEVER : Boolean(it.s) && i > 0 && !items[i - 1].s && items[i - 1].p === undefined;
     if (!isBreak) continue;
     const forced = it.p === FORCED;
-    const best = new Map();
-    const keep = [];
+    const best = new Map<number, ActiveNode>();
+    const keep: ActiveNode[] = [];
     for (const a of active) {
       const len = widthOf(a.line);
       let w = W[i] - W[a.start] + (it.p !== undefined ? it.w || 0 : 0);
@@ -76,7 +128,7 @@ function solve(items, widthOf, { most, give, hyphen, loose = 0, last = 0 }) {
         // (a last line shorter than the indent of the next looks like a hole)
         if (w < last) d += 6000 * (1 - w / last) + 800;
       }
-      const node = { at: i, start: from(i), line: a.line + 1, fit, dem: a.dem + d, h: it.h ? a.h + 1 : 0, r, prev: a };
+      const node: ActiveNode = { at: i, start: from(i), line: a.line + 1, fit, dem: a.dem + d, h: it.h ? a.h + 1 : 0, r, prev: a };
       const key = loose || forced ? node.line * 8 + fit : fit + 8 * (node.line % 64) * (widthOf.steady ? 0 : 1);
       const b = best.get(key);
       if (!b || node.dem < b.dem) best.set(key, node);
@@ -98,22 +150,22 @@ function solve(items, widthOf, { most, give, hyphen, loose = 0, last = 0 }) {
     if (!c.length) return null;
     pick = c.reduce((x, y) => (y.dem < x.dem ? y : x));
   }
-  const out = [];
-  for (let a = pick; a.prev; a = a.prev) out.push({ a: a.prev.start, b: a.at, r: a.r });
+  const out: LineList = [];
+  for (let a: ActiveNode | null = pick; a && a.prev; a = a.prev) out.push({ a: a.prev.start, b: a.at, r: a.r });
   out.dem = pick.dem;
   return out.reverse();
 }
 
 /** The lines of a paragraph; always an answer, if need be with wide spaces. `loose`: that many lines more or fewer (or null). */
-export function breakLines(items, widthOf, o = {}) {
-  const opt = { most: 2.2, give: 0.015, hyphen: 60, ...o };
+export function breakLines(items: LineItem[], widthOf: WidthFn, o: BreakOptions = {}): LineList | null {
+  const opt: SolveOptions = { most: 2.2, give: 0.015, hyphen: 60, ...o };
   if (o.loose) return solve(items, widthOf, { ...opt, most: 2.6 });
   return solve(items, widthOf, opt) || solve(items, widthOf, { ...opt, most: 6 }) || solve(items, widthOf, { ...opt, most: 40 }) || fill(items, widthOf);
 }
 
 /** Line by line, as it comes: for a word longer than a line, and for text that isn't justified. */
-export function fill(items, widthOf) {
-  const out = [];
+export function fill(items: LineItem[], widthOf: WidthFn): LineBreak[] {
+  const out: LineBreak[] = [];
   let a = 0;
   while (a < items.length) {
     const len = widthOf(out.length);
@@ -133,13 +185,13 @@ export function fill(items, widthOf) {
       }
       if (it.s && i > a && (w <= len || b < 0)) b = i;
       if (b === i && w > len) break;
-      w += it.w;
+      w += it.w || 0;
       if (w > len && b >= 0) break;
     }
     if (b < 0) b = Math.min(i, items.length - 1);
     out.push({ a, b, r: 0 });
     a = b + 1;
-    while (a < items.length && (items[a].s || (items[a].p !== undefined && items[a].p > FORCED))) a++;
+    while (a < items.length && (items[a].s || (items[a].p !== undefined && items[a].p! > FORCED))) a++;
   }
   return out;
 }

@@ -2,11 +2,11 @@
 // it as a book, and hands back the PDF with a map of where everything went.
 
 import { CURIOS, lookFor, suggest } from './styles.js';
-import { prepare } from './load.js';
+import { prepare } from './load.ts';
 import { decodeText, noText, readTxt } from './txt.ts';
 import { readEpub } from './epub.js';
 import { inflate } from './faces.js';
-import { haveScenes, setScenes } from './scenes.js';
+import { haveScenes, setScenes } from './scenes.ts';
 import { isReadingFile, isTei, readReadingFile, readTei } from './tei.ts';
 import { Book, plainOf } from './compose.js';
 import { Columns } from './columns.js';

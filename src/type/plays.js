@@ -11,7 +11,7 @@
 
 import { castOf } from './casts.ts';
 import { I } from './faces.js';
-import { restore } from './scenes.js';
+import { restore } from './scenes.ts';
 
 export const flat = (s) => s.normalize('NFD').replace(/[\p{M}\s.,:·'’()\[\]〈〉⟨⟩<>_*-]+/gu, '').toLowerCase().replace(/ς/g, 'σ');
 export const wordsOf = (runs) => (runs || []).map((r) => (r.br ? ' ' : r.t || '')).join('');

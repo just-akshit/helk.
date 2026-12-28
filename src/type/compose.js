@@ -11,7 +11,7 @@ import { grounds, frame } from './grounds.ts';
 import { nice } from './txt.ts';
 import { greekHead, greekNames } from './greeknames.ts';
 import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
-import { breakLines, fill, FORCED, NEVER } from './lines.js';
+import { breakLines, fill, FORCED, NEVER } from './lines.ts';
 import { Pdf } from './pdf.js';
 import { RTL, goesRight, leftward } from './rtl.ts';
 import { bar, ornament, rule } from './ornaments.ts';

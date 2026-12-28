@@ -6,6 +6,69 @@ import * as THREE from 'three';
 import { lerp, smoothstep } from './anim.ts';
 import { DEG, READ_PITCH, _P, _T, _e, _q, _v } from './reader-common.ts';
 
+interface BookDims {
+  Wp: number;
+  Hp: number;
+  Hc: number;
+  tp: number;
+  bt: number;
+  ov: number;
+  closedW: number;
+  center: THREE.Vector3;
+}
+
+interface FitResult {
+  pos: THREE.Vector3;
+  scale: number;
+  dist: number;
+  openW: number;
+  need: number;
+}
+
+interface FitRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface FitPose {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  scale: number;
+}
+
+interface LampSpec {
+  cone?: boolean;
+  rise: number;
+  foot: number;
+}
+
+interface LampFrame {
+  stand: THREE.Vector3;
+  center: THREE.Vector3;
+  at: THREE.Vector3;
+  aim(l: LampSpec, side: number, v: THREE.Vector3): THREE.Vector3;
+  M?: THREE.Matrix4;
+  draw?: THREE.Matrix4 | null;
+  s?: number;
+  rise?(l: LampSpec): number;
+  foot?(l: LampSpec, side: number): THREE.Vector3;
+}
+
+interface FitApp {
+  shelf: { group: { visible: boolean } };
+  invalidate(): void;
+  width: number;
+  height: number;
+  cameraBase: THREE.Vector3;
+  camera: THREE.PerspectiveCamera;
+}
+
+interface FitEntry {
+  slot: { scale: { x: number } };
+}
+
 // The reading view. The open book is fitted to the whole screen, measured as it
 // projects (its boards, stacks and spine, and room for its bookmark flags above the head), with a small margin; the
 // shelf is hidden while you read (nothing else to draw: the frames come cheaper), and the bars float over the book
@@ -13,23 +76,36 @@ import { DEG, READ_PITCH, _P, _T, _e, _q, _v } from './reader-common.ts';
 const FULL = { side: 12, top: 26, bottom: 14 };
 
 export class ReaderFit {
+  declare app: FitApp;
+  declare d: BookDims;
+  declare flagsUp: boolean | number;
+  declare fitCache: { key: string; d: BookDims; fit: FitResult } | null;
+  declare reach: number;
+  declare localBox: { d: BookDims; box: THREE.Box3 } | null;
+  declare _fitCam: THREE.PerspectiveCamera | null;
+  declare zoom: number;
+  declare placeLightFrame: () => void;
+  declare _lamps: LampFrame | null;
+  declare lightFrame: { matrix: THREE.Matrix4 };
+  declare phase: string;
+  declare model: { group: { matrixWorld: THREE.Matrix4 } };
+  declare entry: FitEntry;
+
   /** The shelf behind the open book: hidden while reading in the full view, back for closing. */
-  showShelf(on) {
+  showShelf(on: boolean): void {
     if (this.app.shelf.group.visible !== on) {
       this.app.shelf.group.visible = on;
       this.app.invalidate();
     }
   }
 
-
   /** Where the open book sits for reading: fitted to the whole screen (FULL). */
-  readFit() {
+  readFit(): FitResult {
     return this.fullFit();
   }
 
-
   /** The book fitted to the whole screen (FULL), as it projects; kept until the screen, the book or its flags change. */
-  fullFit() {
+  fullFit(): FitResult {
     const app = this.app;
     const d = this.d;
     const W = app.width;
@@ -47,7 +123,7 @@ export class ReaderFit {
     const need = Math.max(projH / ((2 * tanH * availH) / H), openW / ((2 * tanH * (W / H) * availW) / W));
     const dMax = base.z - SHELF_Z + 3; // never behind the shelf's shadow wall
     const yPx = (top + bottom) / 2;
-    const place = (n) => {
+    const place = (n: number): FitResult => {
       const dist = Math.min(n, dMax);
       const scale = dist / n;
       const yOff = ((H / 2 - yPx) / H) * 2 * tanH * dist;
@@ -74,15 +150,13 @@ export class ReaderFit {
     return fit;
   }
 
-
   /** Half its width lying open: as far as its boards ever stand out from the gutter, wherever you are in it. */
-  get halfWidth() {
+  get halfWidth(): number {
     return this.d.Wp + this.d.ov + this.reach;
   }
 
-
   /** The open book's extent about the point it is placed by. */
-  bookLocalBox() {
+  bookLocalBox(): THREE.Box3 {
     if (this.localBox && this.localBox.d === this.d) return this.localBox.box;
     const { d } = this;
     const w = this.halfWidth;
@@ -92,9 +166,8 @@ export class ReaderFit {
     return box;
   }
 
-
   /** Where the open book falls on screen (px) when placed by `fit`. */
-  projectBook(fit) {
+  projectBook(fit: FitResult): FitRect {
     const app = this.app;
     const d = this.d;
     const cam = this._fitCam || (this._fitCam = new THREE.PerspectiveCamera());
@@ -130,8 +203,7 @@ export class ReaderFit {
     return { left, right, top, bottom };
   }
 
-
-  computeGapWidth() {
+  computeGapWidth(): number {
     const fit = this.readFit();
     const app = this.app;
     const shelfDist = app.cameraBase.z - SHELF_Z;
@@ -139,9 +211,8 @@ export class ReaderFit {
     return Math.max(0, apparent / 2 - (this.d.closedW * this.entry.slot.scale.x) / 2 + 1.2);
   }
 
-
   /** How it lies, seen at zoom z (1: without the zoom's levelling). */
-  readPose(out, z = this.zoom) {
+  readPose(out: FitPose, z = this.zoom): FitPose {
     const fit = this.readFit();
     const d = this.d;
     // flatten the tilt when zoomed in so text is not foreshortened
@@ -154,15 +225,19 @@ export class ReaderFit {
     return out;
   }
 
-
   /**
    * The table round the open book as the reading lights see it (lighting.js), in the book's own frame and centimetres:
    * a lamp stands above the book where there is room, else at its corner, half off the screen.
    */
-  lampFrame() {
+  lampFrame(): LampFrame {
     const { d } = this;
     this.placeLightFrame();
-    const F = (this._lamps ||= { stand: new THREE.Vector3(0, 0, 1), center: new THREE.Vector3(), at: new THREE.Vector3(), aim: (l, side, v) => v.set(-5 * side, -0.8 * (this.d.Hp / 2 + 3), -34).normalize() });
+    const F: LampFrame = (this._lamps ||= {
+      stand: new THREE.Vector3(0, 0, 1),
+      center: new THREE.Vector3(),
+      at: new THREE.Vector3(),
+      aim: (_l, side, v) => v.set(-5 * side, -0.8 * (this.d.Hp / 2 + 3), -34).normalize(),
+    });
     const fit = this.readFit();
     F.M = this.lightFrame.matrix;
     F.draw = this.phase === 'reading' ? this.model.group.matrixWorld : null; // (drawn on the table as you see it)
@@ -181,5 +256,4 @@ export class ReaderFit {
     };
     return F;
   }
-
 }
