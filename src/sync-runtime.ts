@@ -385,7 +385,7 @@ export async function applyRemoteRecords(
         : null;
       const bookId = p?.bookId || fallbackBookId;
       const page = p?.page ?? fallbackPage;
-      if (!bookId || !Number.isFinite(page)) continue;
+      if (!bookId || !Number.isInteger(page) || page <= 0) continue;
       await store.putMarks(bookId, page, rec.deleted ? [] : (p?.strokes ?? []), {
         fromSync: true,
         updatedAt: rec.updatedAt,
@@ -427,7 +427,7 @@ export async function applyRemoteRecords(
   }
 
   if (tombsDirty && tombstones) writeShelfTombstones(tombstones);
-      if (shelvesDirty && shelves && store.saveShelves) {
+  if (shelvesDirty && shelves && store.saveShelves) {
     store.saveShelves(shelves, { fromSync: true });
     libraryChanged = true;
   }
