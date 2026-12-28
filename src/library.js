@@ -7,7 +7,7 @@ import { chooseLook } from './textures.js';
 import { bookDims } from './book3d.js';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor, realPage, startOf } from './leaves.ts';
-import { readsLeft, turnAround } from './turned.js';
+import { readsLeft, turnAround } from './turned.ts';
 import * as store from './store.js';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
 import { loadPdf } from './pdfcrypt.js';

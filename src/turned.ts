@@ -1,19 +1,36 @@
 // A PDF read from right to left, or that no more: its places and marks go with its pages (leaves.js says how they are counted).
+import type { ReadingMeta, RelayMeta } from './leaves.ts';
 import { fromFor, fromOf, pagesAt, pagesFor, spreadOf, startOf } from './leaves.ts';
 
+/** Metadata changed when a PDF is read from its other end. */
+export interface TurnMeta extends Omit<ReadingMeta, 'from' | 'spread'>, RelayMeta {
+  pages: number;
+  turned?: number | null;
+  rtl?: boolean;
+  outline?: { page?: number | null }[] | null;
+  near?: unknown;
+}
+
+/** The PDF capabilities used to infer reading direction. */
+export interface DirectionDocument {
+  numPages: number;
+  getViewerPreferences(): Promise<{ Direction?: string | { name?: string } | null } | null>;
+  getPage(n: number): Promise<{ getTextContent(): Promise<{ items: { str?: string }[] }> }>;
+}
+
 /** Turn a book's order round. marks: Map(page → strokes) → the same for its new pages. meta itself is changed. */
-export function turnAround(meta, marks = new Map()) {
+export function turnAround<T = unknown>(meta: TurnMeta, marks: Map<number, T> = new Map()): Map<number, T> {
   const N = meta.turned || meta.pages;
-  const other = (n) => N + 1 - n;
+  const other = (n: number) => N + 1 - n;
   const [from, pages] = [fromOf(meta), meta.pages];
   const begun = meta.rtl ? meta.spread != null && meta.spread < startOf(meta) : !!meta.spread;
   // (what is open at a place: the page you read first there)
-  const at = (s) => {
+  const at = (s: number) => {
     const { left, right } = pagesAt(from, pages, s);
     return (meta.rtl ? right || left : left || right) || 1;
   };
   const here = meta.side != null ? 2 * (meta.spread || 0) + from - 1 + meta.side : at(meta.spread || 0);
-  const flags = (meta.bookmarks || []).map((s) => [other(at(s)), (meta.flagNames || {})[s]]);
+  const flags = (meta.bookmarks || []).map((s): [number, string | undefined] => [other(at(s)), (meta.flagNames || {})[s]]);
   if (meta.outline) meta.outline = meta.outline.map((o) => (o.page ? { ...o, page: other(o.page) } : o));
   if (meta.turned) {
     delete meta.turned;
@@ -27,7 +44,7 @@ export function turnAround(meta, marks = new Map()) {
   const to = fromFor(meta);
   if (to === 1) delete meta.from;
   else meta.from = to;
-  const place = (n) => spreadOf(to, Math.min(meta.pages, Math.max(1, n)));
+  const place = (n: number) => spreadOf(to, Math.min(meta.pages, Math.max(1, n)));
   meta.spread = begun ? place(other(here)) : startOf(meta);
   meta.bookmarks = [...new Set(flags.map(([n]) => place(n)))].sort((a, b) => a - b);
   const names = flags.filter(([, name]) => name).map(([n, name]) => [place(n), name]);
@@ -42,10 +59,10 @@ export function turnAround(meta, marks = new Map()) {
 
 const LETTERS = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g;
 /** Is this PDF one that is read from right to left? It may say so itself; or it is written in letters that are. */
-export async function readsLeft(doc) {
+export async function readsLeft(doc: DirectionDocument): Promise<boolean> {
   try {
     const v = await doc.getViewerPreferences();
-    if (v && (v.Direction === 'R2L' || (v.Direction && v.Direction.name === 'R2L'))) return true;
+    if (v && (v.Direction === 'R2L' || (v.Direction && (v.Direction as { name?: string }).name === 'R2L'))) return true;
     const N = doc.numPages;
     let own = 0;
     let all = 0;
