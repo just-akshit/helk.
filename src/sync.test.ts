@@ -109,6 +109,44 @@ test('syncOnce aborts if pull cursor does not advance when hasMore is true', asy
   }
 });
 
+test('syncOnce does not clear outbox entries whose key appears in both accepted and rejected', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes('/v1/sync/pull')) {
+      return new Response(JSON.stringify({ changes: [], nextSeq: 1, hasMore: false }), { status: 200 });
+    }
+    return new Response(
+      JSON.stringify({ accepted: ['note:dup'], rejected: ['note:dup'], serverSeq: 2 }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  try {
+    const client = new SyncClient('http://localhost:8080', 'dev-1');
+    const cleared: number[] = [];
+    await assert.rejects(
+      () =>
+        client.syncOnce({
+          getOutbox: async () => [
+            { seq: 1, kind: 'note', id: 'dup', payload: { body: 'v1' }, deleted: false, updatedAt: 100 },
+            { seq: 2, kind: 'note', id: 'dup', payload: { body: 'v2' }, deleted: false, updatedAt: 50 },
+          ],
+          clearOutbox: async (seqs) => {
+            cleared.push(...seqs);
+          },
+          applyRemote: async () => {},
+          getCursor: () => 0,
+          setCursor: () => {},
+        }),
+      /rejected 1 record/,
+    );
+    assert.deepEqual(cleared, []);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('uploadBlob sends auth header and skips PUT when HEAD returns 200', async () => {
   const origFetch = globalThis.fetch;
   const calls: { method: string; auth: string | null }[] = [];

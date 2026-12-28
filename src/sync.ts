@@ -230,14 +230,18 @@ export class SyncClient {
         }));
         const resp = await this.push(records);
         const acceptedSet = new Set(resp.accepted ?? []);
+        rejected = resp.rejected ?? [];
+        const rejectedSet = new Set(rejected);
         const acceptedSeqs = pending
-          .filter((e) => acceptedSet.has(`${e.kind}:${e.id}`))
+          .filter((e) => {
+            const key = `${e.kind}:${e.id}`;
+            return acceptedSet.has(key) && !rejectedSet.has(key);
+          })
           .map((e) => e.seq);
         if (acceptedSeqs.length > 0) {
           await adapters.clearOutbox(acceptedSeqs);
           pushed = acceptedSeqs.length;
         }
-        rejected = resp.rejected ?? [];
         if (rejected.length > 0) {
           throw new Error(`sync push rejected ${rejected.length} record(s): ${rejected.join(', ')}`);
         }

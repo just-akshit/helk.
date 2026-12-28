@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -127,7 +128,7 @@ func (m *MemoryStore) Push(deviceID string, changes []Record) ([]string, []strin
 			// Remove superseded entry from ordered log so Pull returns only the latest per key.
 			idx := sort.Search(len(m.ordered), func(i int) bool { return m.ordered[i].Seq >= prev.Seq })
 			if idx < len(m.ordered) && m.ordered[idx].Seq == prev.Seq {
-				m.ordered = append(m.ordered[:idx], m.ordered[idx+1:]...)
+				m.ordered = slices.Delete(m.ordered, idx, idx+1)
 			}
 		}
 

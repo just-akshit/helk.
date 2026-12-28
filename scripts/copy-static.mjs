@@ -7,11 +7,16 @@ import { resolve } from 'node:path';
 const ITEMS = ['assets', 'fonts', 'icons', 'vendor', 'manifest.webmanifest', '.nojekyll'];
 const outDir = resolve('dist');
 
+const catalogueDir = resolve('assets', 'catalogue');
+
 for (const item of ITEMS) {
   if (!existsSync(item)) continue;
   cpSync(item, resolve(outDir, item), {
     recursive: true,
-    filter: (src) => !src.includes(`${resolve('assets', 'catalogue')}`),
+    filter: (src) => {
+      const abs = resolve(src);
+      return abs !== catalogueDir && !abs.startsWith(`${catalogueDir}/`);
+    },
   });
 }
 
