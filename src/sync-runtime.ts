@@ -1,11 +1,14 @@
 // Opt-in browser sync wiring (Phase 3.4, 3.5 & 3.6 C1/C2).
 // Zero network calls and zero DOM changes unless localStorage['helk-sync-url'] is configured.
 
+import { decryptBlob, encryptBlob } from './crypto.ts';
 import { SyncClient, getDeviceId, sha256Hex, type OutboxEntry, type SyncStatus } from './sync.ts';
 import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
 
 export const SYNC_URL_KEY = 'helk-sync-url';
 export const SYNC_TOKEN_KEY = 'helk-sync-token';
+export const SYNC_PASSPHRASE_KEY = 'helk-sync-passphrase';
+export const SYNC_SALT_KEY = 'helk-sync-salt';
 export const SYNC_CURSOR_KEY = 'helk-sync-cursor';
 export const SHELF_TOMBSTONES_KEY = 'helk-sync-shelf-tombstones';
 export const MAX_BLOB_BYTES = 250 * 1024 * 1024; // matches Go server default MaxSizeBytes
@@ -115,21 +118,31 @@ export function validateSyncUrl(raw: string): string {
   return parsed.href.replace(/\/+$/, '');
 }
 
-export function readSyncConfig(): { url: string; token: string } {
-  return { url: readKey(SYNC_URL_KEY).trim(), token: readKey(SYNC_TOKEN_KEY) };
+export function readSyncConfig(): { url: string; token: string; passphrase: string } {
+  return {
+    url: readKey(SYNC_URL_KEY).trim(),
+    token: readKey(SYNC_TOKEN_KEY),
+    passphrase: readKey(SYNC_PASSPHRASE_KEY),
+  };
 }
 
-export function saveSyncConfig(url: string, token: string): string {
+export function saveSyncConfig(url: string, token: string, passphrase = ''): string {
   const clean = validateSyncUrl(url);
-  if (readKey(SYNC_URL_KEY).trim() !== clean) writeKey(SYNC_CURSOR_KEY, '');
+  if (readKey(SYNC_URL_KEY).trim() !== clean) {
+    writeKey(SYNC_CURSOR_KEY, '');
+    writeKey(SYNC_SALT_KEY, '');
+  }
   writeKey(SYNC_URL_KEY, clean);
   writeKey(SYNC_TOKEN_KEY, token.trim());
+  writeKey(SYNC_PASSPHRASE_KEY, passphrase);
   return clean;
 }
 
 export function clearSyncConfig(): void {
   writeKey(SYNC_URL_KEY, '');
   writeKey(SYNC_TOKEN_KEY, '');
+  writeKey(SYNC_PASSPHRASE_KEY, '');
+  writeKey(SYNC_SALT_KEY, '');
   writeKey(SYNC_CURSOR_KEY, '');
   teardownActive();
 }
@@ -170,16 +183,37 @@ export interface BlobSyncOptions {
   uploaded?: Set<string>;
   skipped?: Set<string>;
   maxBytes?: number;
+  encKey?: CryptoKey | null;
   onProgress?: (detail: string) => void;
 }
 
 /**
+ * Download an encrypted blob, verify ciphertext SHA-256, decrypt, and verify plaintext SHA-256.
+ */
+async function downloadDecryptedBlob(
+  client: Pick<SyncClient, 'downloadBlob'>,
+  encKey: CryptoKey,
+  encHash: string,
+  plainHash?: string,
+): Promise<Blob> {
+  const encBlob = await downloadVerifiedBlob(client, encHash);
+  const plainBytes = await decryptBlob(encKey, encBlob);
+  if (plainHash) {
+    const actual = await sha256Hex(plainBytes);
+    if (actual !== plainHash) {
+      throw new Error(`decrypted blob checksum mismatch (expected ${plainHash.slice(0, 8)}, got ${actual.slice(0, 8)})`);
+    }
+  }
+  return new Blob([plainBytes]);
+}
+
+/**
  * Sequential blob sync: uploads local files/covers (HEAD dedup, lazy fileSha256 backfill,
- * client ceiling & 413 skip-set) and eagerly downloads missing tiny cover thumbnails.
+ * optional E2E encryption, client ceiling & 413 skip-set) and eagerly downloads missing tiny covers.
  * Full PDFs/EPUBs download lazily on open via `ensureLocalBookFile`.
  */
 export async function syncBlobs(
-  client: Pick<SyncClient, 'hasBlob' | 'uploadBlob' | 'downloadBlob'>,
+  client: Pick<SyncClient, 'hasBlob' | 'uploadBlob' | 'downloadBlob'> & { getEncryptionKey?: () => Promise<CryptoKey | null> },
   store: Pick<StoreBridge, 'listBooks' | 'putBook' | 'getFile' | 'getCover' | 'getOwnCover' | 'putCover'>,
   opts: BlobSyncOptions = {},
 ): Promise<{ uploaded: number; downloadedCovers: number; skipped: number }> {
@@ -187,15 +221,17 @@ export async function syncBlobs(
   const uploadedSet = opts.uploaded ?? new Set<string>();
   const skippedSet = opts.skipped ?? new Set<string>();
   const maxBytes = opts.maxBytes ?? MAX_BLOB_BYTES;
+  const encKey = opts.encKey !== undefined ? opts.encKey : (await client.getEncryptionKey?.()) ?? null;
 
   const books = await store.listBooks();
   let uploaded = 0;
   let downloadedCovers = 0;
   let skipped = 0;
 
-  const tryUpload = async (blob: Blob, hash: string, label: string) => {
+  const tryUpload = async (blob: Blob | Uint8Array<ArrayBuffer>, hash: string, label: string) => {
     if (uploadedSet.has(hash) || skippedSet.has(hash)) return;
-    if (blob.size > maxBytes) {
+    const size = blob instanceof Blob ? blob.size : blob.byteLength;
+    if (size > maxBytes) {
       skippedSet.add(hash);
       skipped++;
       opts.onProgress?.(`Skipped ${label} (> ${Math.round(maxBytes / (1024 * 1024))} MiB)`);
@@ -229,7 +265,26 @@ export async function syncBlobs(
           book.fileSha256 = hash;
           await store.putBook(book);
         }
-        if (hash) await tryUpload(fileBlob, hash, book.title || book.fileName);
+        if (encKey) {
+          if (book.fileEncSha256 && (uploadedSet.has(book.fileEncSha256) || skippedSet.has(book.fileEncSha256))) {
+            /* already synced or skipped */
+          } else if (fileBlob.size + 29 > maxBytes) {
+            const key = book.fileEncSha256 || hash || book.id;
+            skippedSet.add(key);
+            skipped++;
+            opts.onProgress?.(`Skipped ${book.title || book.fileName} (> ${Math.round(maxBytes / (1024 * 1024))} MiB)`);
+          } else {
+            const encBytes = await encryptBlob(encKey, fileBlob);
+            const encHash = await sha256Hex(encBytes);
+            if (book.fileEncSha256 !== encHash && store.putBook) {
+              book.fileEncSha256 = encHash;
+              await store.putBook(book);
+            }
+            await tryUpload(encBytes, encHash, book.title || book.fileName);
+          }
+        } else if (hash) {
+          await tryUpload(fileBlob, hash, book.title || book.fileName);
+        }
       }
     }
 
@@ -238,11 +293,30 @@ export async function syncBlobs(
     const localCover = isOwn ? await store.getOwnCover?.(book.id) : await store.getCover?.(book.id);
 
     if (localCover && book.coverSha256) {
-      await tryUpload(localCover, book.coverSha256, `cover: ${book.title || book.id}`);
-    } else if (!localCover && book.coverSha256 && store.putCover) {
-      const cov = await downloadVerifiedBlob(client, book.coverSha256);
-      await store.putCover(book.id, cov, !!isOwn);
-      downloadedCovers++;
+      if (encKey) {
+        if (!book.coverEncSha256 || (!uploadedSet.has(book.coverEncSha256) && !skippedSet.has(book.coverEncSha256))) {
+          const encBytes = await encryptBlob(encKey, localCover);
+          const encHash = await sha256Hex(encBytes);
+          if (book.coverEncSha256 !== encHash && store.putBook) {
+            book.coverEncSha256 = encHash;
+            await store.putBook(book);
+          }
+          await tryUpload(encBytes, encHash, `cover: ${book.title || book.id}`);
+        }
+      } else {
+        await tryUpload(localCover, book.coverSha256, `cover: ${book.title || book.id}`);
+      }
+    } else if (!localCover && store.putCover) {
+      if (book.coverEncSha256) {
+        if (!encKey) throw new Error('Sync passphrase required');
+        const cov = await downloadDecryptedBlob(client, encKey, book.coverEncSha256, book.coverSha256);
+        await store.putCover(book.id, cov, !!isOwn);
+        downloadedCovers++;
+      } else if (book.coverSha256) {
+        const cov = await downloadVerifiedBlob(client, book.coverSha256);
+        await store.putCover(book.id, cov, !!isOwn);
+        downloadedCovers++;
+      }
     }
   }
 
@@ -471,14 +545,22 @@ export function triggerSyncNow(): Promise<{ ok: boolean; error?: string }> {
   return activeRun ? activeRun() : Promise.resolve({ ok: false, error: 'Not connected.' });
 }
 
-/** Lazy on-open download of a book's PDF/EPUB blob with SHA-256 verification before IDB save. */
+/** Lazy on-open download of a book's PDF/EPUB blob with SHA-256 verification (and E2E decryption when `encHash` is set). */
 export async function ensureLocalBookFile(
   bookId: string,
   expectedHash: string,
   store: Pick<StoreBridge, 'putFile'>,
+  expectedEncHash?: string,
 ): Promise<Blob | null> {
   if (!activeClient || !store.putFile) return null;
-  const blob = await downloadVerifiedBlob(activeClient, expectedHash);
+  let blob: Blob;
+  if (expectedEncHash) {
+    const encKey = await activeClient.getEncryptionKey();
+    if (!encKey) throw new Error('Sync passphrase required');
+    blob = await downloadDecryptedBlob(activeClient, encKey, expectedEncHash, expectedHash);
+  } else {
+    blob = await downloadVerifiedBlob(activeClient, expectedHash);
+  }
   await store.putFile(bookId, blob);
   return blob;
 }
@@ -490,6 +572,11 @@ export function initSync(store: StoreBridge): SyncClient | null {
 
   const client = new SyncClient(url, getDeviceId(), {
     token: () => readKey(SYNC_TOKEN_KEY) || null,
+    e2e: {
+      passphrase: () => readKey(SYNC_PASSPHRASE_KEY) || null,
+      getSalt: () => readKey(SYNC_SALT_KEY) || null,
+      setSalt: (s) => writeKey(SYNC_SALT_KEY, s),
+    },
   });
   activeClient = client;
   const pill = makeStatusPill();

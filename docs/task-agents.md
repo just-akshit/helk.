@@ -57,7 +57,10 @@ Zoomed-out human view: [task.md](./task.md). Architecture & roadmap: [ROADMAP.md
 - **Branch:** `feat/phase3-e2e-encryption` from `main`.
 - **Scope:** Client-side Web Crypto AES-256-GCM encryption for sync JSON payloads and blobs before upload; decrypt & verify on pull/download. Zero Go schema changes required (server already treats `payload` as opaque JSON and blobs as opaque bytes).
 
-### Task E2 — Cloudflare R2 `BlobStore` + Railway `Dockerfile`
+### Pre-Deploy Frontend & UI/UX Sprint (from `Ui` thread)
+- **Scope:** Polish core UI/UX before Railway deploy (`LocalDiskStore` remains default for solo local dev; **Cloudflare R2** deferred until public/open-source launch).
+
+### Task E2 — Railway Deploy (R2 deferred until public launch)
 - **Owner:** Builder → Council.
 - **Branch:** `feat/deploy-r2-railway` from `main`.
 - **Scope:**

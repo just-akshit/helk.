@@ -226,10 +226,10 @@ export class Reader {
     });
     Promise.all([store.getFile(this.meta.id), known])
       .then(async ([blob]) => {
-        if (!blob && this.meta.fileSha256) {
+        if (!blob && (this.meta.fileEncSha256 || this.meta.fileSha256)) {
           this.app.ui.toast('Downloading book…', 60000);
           const { ensureLocalBookFile } = await import('../src/sync-runtime.ts');
-          blob = await ensureLocalBookFile(this.meta.id, this.meta.fileSha256, store);
+          blob = await ensureLocalBookFile(this.meta.id, this.meta.fileSha256, store, this.meta.fileEncSha256);
           this.app.ui.toast('Downloaded.', 1200);
         }
         if (!blob) throw new Error('This book file is not downloaded yet.');

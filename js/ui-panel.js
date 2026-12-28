@@ -256,7 +256,9 @@ export class PanelUI {
            <div class="card">
              <input id="st-sync-url" type="url" placeholder="https://sync.example.com" aria-label="Sync server URL" autocomplete="off">
              <input id="st-sync-token" type="password" placeholder="Bearer token" aria-label="Sync bearer token" autocomplete="off">
+             <input id="st-sync-pass" type="password" placeholder="Encryption passphrase (optional)" aria-label="Sync encryption passphrase" autocomplete="off">
            </div>
+           <p class="quiet" style="margin-top:4px">Optional E2E encryption. Losing your passphrase makes synced data unrecoverable.</p>
            <div class="line" style="margin-top:8px;gap:6px;flex-wrap:wrap">
              <button type="button" class="btn" id="st-sync-save">Save</button>
              <button type="button" class="btn" id="st-sync-test">Test</button>
@@ -303,6 +305,7 @@ export class PanelUI {
 
     const syncUrlEl = body.querySelector('#st-sync-url');
     const syncTokenEl = body.querySelector('#st-sync-token');
+    const syncPassEl = body.querySelector('#st-sync-pass');
     const syncMsg = body.querySelector('#st-sync-msg');
     const setMsg = (txt) => {
       syncMsg.textContent = txt;
@@ -313,13 +316,14 @@ export class PanelUI {
         const cfg = m.readSyncConfig();
         syncUrlEl.value = cfg.url;
         syncTokenEl.value = cfg.token;
+        syncPassEl.value = cfg.passphrase || '';
         setMsg(cfg.url ? 'Configured.' : 'Offline only (not connected).');
       })
       .catch(() => {});
     body.querySelector('#st-sync-save').addEventListener('click', async () => {
       try {
         const m = await loadSync();
-        const clean = m.saveSyncConfig(syncUrlEl.value, syncTokenEl.value);
+        const clean = m.saveSyncConfig(syncUrlEl.value, syncTokenEl.value, syncPassEl.value);
         syncUrlEl.value = clean;
         m.initSync({ ...store, loadShelves, saveShelves });
         setMsg('Saved and syncing.');
@@ -344,6 +348,7 @@ export class PanelUI {
       m.clearSyncConfig();
       syncUrlEl.value = '';
       syncTokenEl.value = '';
+      syncPassEl.value = '';
       setMsg('Disconnected. Local books were kept.');
     });
   }

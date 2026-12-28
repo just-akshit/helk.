@@ -14,7 +14,7 @@ For step-by-step implementation details, files, and verification commands, see [
 | **2. Notes & Highlights** | IndexedDB v2, typed notes, highlights, Markdown export | Done |
 | **3. Helk Sync v1** | Go sync server + SQLite + BlobStore + auth/CORS + Settings UI + metadata/blob/ink sync (PRs #6–#13) | **Done** (`df702cd`) |
 | **Task D. Repo Hygiene** | Dependabot PR #1 closed cleanly (legacy Electron retiring in Phase 5) | **Done** |
-| **Task E. Security & Deploy** | E2E encryption (day one) + Cloudflare R2 `BlobStore` + Railway `Dockerfile` | **Next** |
+| **Task E. Security & Deploy** | E2E encryption (day one) → Pre-Deploy UI/UX Sprint → Railway deploy (`LocalDiskStore` default; R2 deferred until public launch) | **Next** |
 | **4. Helk for iPhone** | PWA first → Capacitor → thin Swift shell | Queued |
 | **5. Desktop without Electron** | Tauri shell replacing Electron | Not started |
 | **6. Depth & Delight** | Search, tags, stats, dictionary, read-aloud, Pencil, Android | Not started |
@@ -50,7 +50,10 @@ For step-by-step implementation details, files, and verification commands, see [
 - [ ] Passphrase-derived key (PBKDF2 / HKDF) stored in memory / optional local persistence; server never sees plaintext or key.
 - [ ] Sync settings UI field for encryption passphrase + clear recovery warning.
 
-### Task E2 — Cloudflare R2 `BlobStore` + Railway Deploy
+### Pre-Deploy Frontend & UI/UX Sprint (from `Ui` thread)
+- [ ] Polish core UI/UX before Railway deploy (`LocalDiskStore` stays default for solo local dev; **Cloudflare R2** deferred until public/open-source launch).
+
+### Task E2 — Railway Deploy (R2 deferred until public launch)
 - [ ] `R2Store` implementing `blobs.BlobStore` (`aws-sdk-go-v2/service/s3`), selected via `BLOB_BACKEND=r2` (`local` default).
 - [ ] Minimal multi-stage `server/Dockerfile` + Railway config (persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod).
 

@@ -2,7 +2,10 @@
 // Handles SHA-256 content hashing, deduplicated blob uploads/downloads,
 // and pull-then-push delta sync using the server's monotonic `seq` cursor.
 
+import { decryptPayload, deriveKey, encryptPayload, generateSalt, isEncryptedEnvelope } from './crypto.ts';
 import type { SyncRecord } from './types';
+
+export const E2E_SALT_ID = 'e2e-salt';
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error';
 
@@ -36,9 +39,19 @@ export interface SyncAdapters {
   onStatus?: (status: SyncStatus, detail?: string) => void;
 }
 
+export interface SyncE2EOptions {
+  /** Optional E2E encryption passphrase (or provider). */
+  passphrase: string | (() => string | null | undefined);
+  /** Optional salt getter/setter persisted by the caller (synced as unencrypted pref `e2e-salt`). */
+  getSalt?: () => string | null | undefined;
+  setSalt?: (saltB64: string) => void;
+}
+
 export interface SyncClientOptions {
   /** Optional bearer token (or provider) sent in Authorization header. */
   token?: string | (() => string | null | undefined);
+  /** Optional client-side E2E encryption settings. */
+  e2e?: SyncE2EOptions;
   /** Timeout for health/push/pull requests in ms (default 15s). */
   timeoutMs?: number;
   /** Timeout for blob HEAD/PUT/GET requests in ms (default 120s). */
@@ -91,6 +104,8 @@ export class SyncClient {
   readonly baseUrl: string;
   readonly deviceId: string;
   private readonly token?: string | (() => string | null | undefined);
+  private readonly e2e?: SyncE2EOptions;
+  private memorySalt: string | null = null;
   private readonly timeoutMs: number;
   private readonly blobTimeoutMs: number;
   private syncing = false;
@@ -99,8 +114,33 @@ export class SyncClient {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.deviceId = deviceId;
     this.token = opts.token;
+    this.e2e = opts.e2e;
     this.timeoutMs = opts.timeoutMs ?? 15_000;
     this.blobTimeoutMs = opts.blobTimeoutMs ?? 120_000;
+  }
+
+  private getPassphrase(): string {
+    if (!this.e2e) return '';
+    const p = typeof this.e2e.passphrase === 'function' ? this.e2e.passphrase() : this.e2e.passphrase;
+    return p || '';
+  }
+
+  private getSalt(): string {
+    const s = this.e2e?.getSalt?.();
+    return s || this.memorySalt || '';
+  }
+
+  private setSalt(saltB64: string): void {
+    this.memorySalt = saltB64;
+    this.e2e?.setSalt?.(saltB64);
+  }
+
+  /** Return the cached AES-256-GCM key when a passphrase and salt are both available, else null. */
+  async getEncryptionKey(): Promise<CryptoKey | null> {
+    const pass = this.getPassphrase();
+    const salt = this.getSalt();
+    if (!pass || !salt) return null;
+    return deriveKey(pass, salt);
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
@@ -209,25 +249,74 @@ export class SyncClient {
           throw new Error(`pull cursor did not advance (cursor=${cursor}, nextSeq=${page.nextSeq})`);
         }
         if (page.changes.length > 0) {
-          await adapters.applyRemote(page.changes);
-          pulled += page.changes.length;
+          // Adopt the synced E2E salt before decrypting any record in the same page.
+          for (const rec of page.changes) {
+            if (rec.kind === 'pref' && rec.id === E2E_SALT_ID && !rec.deleted && rec.payload && typeof rec.payload === 'object') {
+              const s = (rec.payload as { salt?: unknown }).salt;
+              if (typeof s === 'string' && s) this.setSalt(s);
+            }
+          }
+          const encKey = await this.getEncryptionKey();
+          const decoded: SyncRecord[] = [];
+          for (const rec of page.changes) {
+            if (rec.kind === 'pref' && rec.id === E2E_SALT_ID) {
+              decoded.push(rec);
+              continue;
+            }
+            if (isEncryptedEnvelope(rec.payload)) {
+              decoded.push({
+                ...rec,
+                payload: await decryptPayload(encKey, rec.kind, rec.id, rec.payload),
+              });
+            } else {
+              decoded.push(rec);
+            }
+          }
+          await adapters.applyRemote(decoded);
+          pulled += decoded.length;
         }
         cursor = page.nextSeq;
         adapters.setCursor(cursor);
         hasMore = page.hasMore;
       }
 
+      const pass = this.getPassphrase();
+      let saltRec: SyncRecord | null = null;
+      if (pass && !this.getSalt()) {
+        const salt = generateSalt();
+        this.setSalt(salt);
+        saltRec = {
+          kind: 'pref',
+          id: E2E_SALT_ID,
+          payload: { salt },
+          deleted: false,
+          updatedAt: Date.now(),
+          deviceId: this.deviceId,
+        };
+      }
+
       const pending = await adapters.getOutbox();
       let rejected: string[] = [];
-      if (pending.length > 0) {
-        const records: SyncRecord[] = pending.map((e) => ({
-          kind: e.kind,
-          id: e.id,
-          payload: e.deleted ? null : e.payload,
-          deleted: e.deleted,
-          updatedAt: e.updatedAt,
-          deviceId: this.deviceId,
-        }));
+      if (pending.length > 0 || saltRec) {
+        const encKey = pass ? await deriveKey(pass, this.getSalt()) : null;
+        const records: SyncRecord[] = [];
+        if (saltRec) records.push(saltRec);
+        for (const e of pending) {
+          const isSalt = e.kind === 'pref' && e.id === E2E_SALT_ID;
+          const rawPayload = e.deleted ? null : e.payload;
+          const payload =
+            encKey && !isSalt && rawPayload != null
+              ? await encryptPayload(encKey, e.kind, e.id, rawPayload)
+              : rawPayload;
+          records.push({
+            kind: e.kind,
+            id: e.id,
+            payload,
+            deleted: e.deleted,
+            updatedAt: e.updatedAt,
+            deviceId: this.deviceId,
+          });
+        }
         const resp = await this.push(records);
         const acceptedSet = new Set(resp.accepted ?? []);
         rejected = resp.rejected ?? [];
