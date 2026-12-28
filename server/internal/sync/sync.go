@@ -98,6 +98,23 @@ func wins(incoming, existing Record) bool {
 	return incoming.DeviceID > existing.DeviceID
 }
 
+// validateRecord enforces allowed kinds, unambiguous IDs, timestamp bounds, and anti-spoofing.
+func validateRecord(rec *Record, deviceID string, maxUpdatedAt int64) (string, bool) {
+	keyStr := rec.Kind + ":" + rec.ID
+	if !allowedKinds[rec.Kind] || rec.ID == "" || strings.Contains(rec.ID, ":") {
+		return keyStr, false
+	}
+	if rec.UpdatedAt <= 0 || rec.UpdatedAt > maxUpdatedAt {
+		return keyStr, false
+	}
+	// Always attribute the write to the authenticated/request deviceID to prevent spoofing.
+	rec.DeviceID = deviceID
+	if rec.Deleted {
+		rec.Payload = nil
+	}
+	return keyStr, true
+}
+
 func (m *MemoryStore) Push(deviceID string, changes []Record) ([]string, []string, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -107,17 +124,11 @@ func (m *MemoryStore) Push(deviceID string, changes []Record) ([]string, []strin
 	rejected := make([]string, 0)
 
 	for _, rec := range changes {
-		keyStr := rec.Kind + ":" + rec.ID
-		if !allowedKinds[rec.Kind] || rec.ID == "" || strings.Contains(rec.ID, ":") {
+		keyStr, ok := validateRecord(&rec, deviceID, maxUpdatedAt)
+		if !ok {
 			rejected = append(rejected, keyStr)
 			continue
 		}
-		if rec.UpdatedAt <= 0 || rec.UpdatedAt > maxUpdatedAt {
-			rejected = append(rejected, keyStr)
-			continue
-		}
-		// Always attribute the write to the authenticated/request deviceID to prevent spoofing.
-		rec.DeviceID = deviceID
 
 		key := recordKey{kind: rec.Kind, id: rec.ID}
 		if prev, exists := m.records[key]; exists {
@@ -134,9 +145,6 @@ func (m *MemoryStore) Push(deviceID string, changes []Record) ([]string, []strin
 
 		m.seq++
 		rec.Seq = m.seq
-		if rec.Deleted {
-			rec.Payload = nil
-		}
 		m.records[key] = rec
 		m.ordered = append(m.ordered, rec)
 		accepted = append(accepted, keyStr)
