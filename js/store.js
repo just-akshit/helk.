@@ -182,17 +182,23 @@ export async function deleteBook(id) {
     tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').index('bookId').getAll(IDBKeyRange.only(id)))),
   ]);
   const now = Date.now();
-  return tx(['books', 'files', 'covers', 'marks', 'notes'], 'readwrite', (t) => {
+  return tx(['books', 'files', 'covers', 'marks', 'notes', 'outbox'], 'readwrite', (t) => {
     t.objectStore('books').delete(id);
     t.objectStore('files').delete(id);
     t.objectStore('covers').delete(id);
     t.objectStore('covers').delete(`${id}|own`);
     const m = t.objectStore('marks');
     for (const k of keys) m.delete(k);
-    // Soft-delete notes as tombstones so deleted books' notes won't resurrect once sync is wired.
+    // Soft-delete notes as tombstones and enqueue for sync so deleted books' notes won't resurrect.
     const n = t.objectStore('notes');
-    for (const note of notes) if (!note.deleted) n.put({ ...note, body: '', deleted: true, updatedAt: now });
-  });
+    const o = t.objectStore('outbox');
+    for (const note of notes) {
+      if (!note.deleted) {
+        n.put({ ...note, body: '', deleted: true, updatedAt: now });
+        o.add({ kind: 'note', id: note.id, payload: null, deleted: true, updatedAt: now });
+      }
+    }
+  }).then(() => notifyOutbox());
 }
 
 export async function getMarks(bookId) {
@@ -233,17 +239,51 @@ export async function getNotes(bookId) {
   );
 }
 
-export function putNote(note) {
-  return tx(['notes'], 'readwrite', (t) => {
+function notifyOutbox() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
+}
+
+export function getNote(id) {
+  return tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').get(id)));
+}
+
+export function putNote(note, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  const stores = fromSync ? ['notes'] : ['notes', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
     t.objectStore('notes').put(note);
+    if (!fromSync) {
+      t.objectStore('outbox').add({
+        kind: 'note',
+        id: note.id,
+        payload: note.deleted ? null : note,
+        deleted: !!note.deleted,
+        updatedAt: note.updatedAt || Date.now(),
+      });
+    }
     commit(t);
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
-export function deleteNote(id) {
-  return tx(['notes'], 'readwrite', (t) => {
+export function deleteNote(id, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  const stores = fromSync ? ['notes'] : ['notes', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
     t.objectStore('notes').delete(id);
+    if (!fromSync) {
+      t.objectStore('outbox').add({
+        kind: 'note',
+        id,
+        payload: null,
+        deleted: true,
+        updatedAt: Date.now(),
+      });
+    }
     commit(t);
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
