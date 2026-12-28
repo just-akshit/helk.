@@ -15,7 +15,7 @@ import { enqueueOutbox } from './store.js';
 // shelf again).
 
 import { readTo } from './leaves.ts';
-import { hexToRgb } from './textures.js';
+import { hexToRgb } from './textures.ts';
 
 export const GROUPS = [
   { key: 'none', label: 'None', title: 'FULL LIBRARY' },

@@ -16,7 +16,7 @@ import { PAGE_EDGE } from './bookmats.js';
 import { leavesOf } from './leaves.ts';
 import { knocked } from './years.js';
 import { makeGates } from './roomlight.ts';
-import { bandPicture } from './textures.js';
+import { bandPicture } from './textures.ts';
 
 export const SHELF_SCALE = 0.8;
 

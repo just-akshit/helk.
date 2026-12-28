@@ -8,21 +8,21 @@ import { Lighting } from './lighting.js';
 import { Palette, WALLS } from './palette.ts';
 import { Stage } from './stage.js';
 import { LampShow } from './lampshow.js';
-import { Titles } from './titles.js';
+import { Titles } from './titles.ts';
 import { edgesPicture } from './bookmats.js';
 import { loadBindings, setDefaultBinding } from './binding.js';
 import { restyleBookMaterials } from './book3d.js';
 import { UI } from './ui.ts';
 import { Loupe } from './loupe.ts';
 import * as store from './store.js';
-import { makeBackup, openBackup, restoreBackup } from './backup.js';
+import { makeBackup, openBackup, restoreBackup } from './backup.ts';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
 import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
 import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
 import { GROUPS, ORDERS, layout as arrangeLayout, sortBooks, loadShelves, saveShelves, reconcileShelves, newShelfId, seedManualOrder, orderBetween } from './arrange.js';
-import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.js';
+import { chooseLook, coverPicture, hexToRgb, luminance } from './textures.ts';
 import { PaperMaps } from './papermaps.ts';
 import { resetBook } from './textbook.js';
 import { fromType, reliefOf, resolvePaper, loadLibraryPaper, saveLibraryPaper, loadLivingWear, saveLivingWear, loadStrongThrough, saveStrongThrough } from './paper.js';
@@ -1265,7 +1265,7 @@ class App {
 
   /** A text from the catalogue: fetched, and put on the shelf like any other. step(how far); → the book, or null. */
   async fetchBook(row, { step, signal }) {
-    const { fetchRow, sourceOf } = await import('./catalogue.js');
+    const { fetchRow, sourceOf } = await import('./catalogue.ts');
     const file = await fetchRow(row, { step: (p) => step(p * 0.8), signal });
     const shelfId = this.shelf.mode === 'case' ? this.shelf.row.shelfId : null;
     let res = null;

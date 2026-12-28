@@ -11,9 +11,9 @@ import { makeSkin, setBindingArt } from './binding.js';
 import { GATES } from './roomlight.ts';
 import { PAGE_EDGE } from './bookmats.js';
 import { seedOf } from './years.js';
-import { coverPicture, printedTexture } from './textures.js';
+import { coverPicture, printedTexture } from './textures.ts';
 import { coverArt, spineArt } from './stamping.js';
-import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.js';
+import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.ts';
 import { fromOf, leavesOf } from './leaves.ts';
 import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.ts';
 

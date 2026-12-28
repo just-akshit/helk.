@@ -6,7 +6,7 @@
 // Safari, and the finer ones for a closer look, which are to be there at once while nothing is moving.
 
 import * as THREE from 'three';
-import { canvasTexture } from './textures.js';
+import { canvasTexture } from './textures.ts';
 
 const STRIP = 3e5; // pixels in one go (2–3 ms)
 const SPARE = 3; // textures kept for the next pages
@@ -69,7 +69,7 @@ export class PageTextures {
       else canvas.width = canvas.height = 1;
       return;
     }
-    const tex = canvasTexture(canvas, { aniso: this.aniso });
+    const tex = canvasTexture(canvas as HTMLCanvasElement, { aniso: this.aniso });
     tex.onUpdate = () => {
       // the pixels live on the GPU now: free the canvas memory (matters on iPad)
       canvas.width = canvas.height = 1;

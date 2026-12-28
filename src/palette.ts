@@ -3,7 +3,7 @@
 // (stage.js, the open book's table) and has to know it exactly.
 
 import * as THREE from 'three';
-import { themePalette } from './textures.js';
+import { themePalette } from './textures.ts';
 
 export interface WallDef {
   readonly key: string;

@@ -3,7 +3,7 @@
 
 import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob, TONE_V } from './pdfdoc.js';
 import { NUMS, pdfNames } from './text.js';
-import { chooseLook } from './textures.js';
+import { chooseLook } from './textures.ts';
 import { bookDims } from './book3d.js';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor, realPage, startOf } from './leaves.ts';

@@ -7,7 +7,7 @@ import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './bind
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';
 import * as store from './store.js';
-import { CLOTHS, CLOTH_NAMES } from './textures.js';
+import { CLOTHS, CLOTH_NAMES } from './textures.ts';
 import { flagsOf } from './markers.ts';
 import { Numbers, fold } from './text.js';
 import { $, books, choose, esc, field, fill, slider, typing } from './ui-common.ts';

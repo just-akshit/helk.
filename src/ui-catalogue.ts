@@ -99,7 +99,7 @@ export class CatalogueUI {
 
   async openCatalogue(): Promise<void> {
     this.pop('add-menu', false);
-    C ||= (await import('./catalogue.js')) as unknown as CatalogueModule;
+    C ||= (await import('./catalogue.ts')) as unknown as CatalogueModule;
     const c = (this.cat ||= { words: '', lib: null, lang: null, jobs: new Map() });
     const body = this.openPanel(
       'catalogue',
