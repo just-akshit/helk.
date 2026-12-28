@@ -8,12 +8,12 @@
 //
 // Book frame: x across, gutter at 0; y up the page, centred; z off the table, the boards' inner faces at 0.
 
-import { knocked } from './years.js';
+import { knocked } from './years.ts';
 import * as THREE from 'three';
 import { BlockShape, NARC, NLAY, STATIONS } from './block.ts';
 import type { BlockDims, BlockTop } from './block.ts';
 import { SpineMesh, boardGeometry } from './book3d.ts';
-import { Bulk, LightField, cone, daylight, lightPoints } from './lightfield.js';
+import { Bulk, LightField, cone, daylight, lightPoints } from './lightfield.ts';
 import { LeafLight, LeafShade, Rest } from './airleaf.ts';
 import type { GlowColors, LeafSheet, LightRig } from './airleaf.ts';
 import { lightUniforms } from './bookmats.ts';

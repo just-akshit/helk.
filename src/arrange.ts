@@ -1,5 +1,5 @@
 // How the books stand: grouped (like a library) and ordered.
-import { enqueueOutbox } from './store.js';
+import { enqueueOutbox } from './store.ts';
 //
 //   group  'none'    one shelf
 //          'author'  sections by author's surname; authors with a single book share their letter's section

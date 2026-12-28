@@ -9,7 +9,7 @@
 // What age and hands do to it is in years.js.
 
 import * as THREE from 'three';
-import { Years } from './years.js';
+import { Years } from './years.ts';
 
 export const NEAR_CM = 6.4;
 export const FAR_CM = 20.5;

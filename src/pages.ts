@@ -6,7 +6,7 @@ import { clamp } from './anim.ts';
 import { canvasToBlob, innerMargin, innerOf, marginTone, PAINTS_ITSELF, openBookPdf, renderPageToCanvas, renderQueue, TONE_V, toneOf } from './pdfdoc.ts';
 import { firstInside, onRight } from './leaves.ts';
 import * as pagestore from './pagestore.ts';
-import * as store from './store.js';
+import * as store from './store.ts';
 import { Painter, type PaintedPage } from './painter.ts';
 
 const HEAVY = 330; // a page that takes longer than this (ms) is worth keeping

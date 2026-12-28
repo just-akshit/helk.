@@ -14,17 +14,60 @@
 // Light is in units of the light on a flat, open page by day (1).
 
 import * as THREE from 'three';
-import { NARC, NLAY, STATIONS } from './block.ts';
+import { NARC, NLAY, STATIONS, type BlockDims, type BlockSide, type BlockTop } from './block.ts';
 import { clamp, smoothstep } from './anim.ts';
 
+export interface LightCone {
+  dir: readonly [number, number, number] | number[];
+  out: number;
+  in: number;
+}
+
+export interface KeyLight {
+  dir: [number, number, number];
+  color: [number, number, number];
+  soft: number;
+}
+
+export interface PointLight {
+  pos: readonly [number, number, number] | number[];
+  power: number;
+  soft: number;
+  group?: number;
+  lum?: number;
+  cone?: LightCone | null;
+}
+
+export interface DomeLight {
+  color: [number, number, number];
+  lean?: readonly [number, number] | number[];
+}
+
+export interface LightRig {
+  dome: DomeLight;
+  key: KeyLight[];
+  points: PointLight[];
+}
+
+export interface LightShape {
+  d: BlockDims;
+  side: [BlockSide, BlockSide] | BlockSide[];
+  makeTop(sd: number): BlockTop;
+}
+
+export interface BulkBoard {
+  x0: number;
+  x1: number;
+}
+
 /** Rows up the page the light is computed at (closer together near the head and tail, where light gets in past the end). */
-export const ROWS = [0, 0.02, 0.06, 0.13, 0.22, 0.34, 0.5, 0.66, 0.78, 0.87, 0.94, 0.98, 1];
+export const ROWS: number[] = [0, 0.02, 0.06, 0.13, 0.22, 0.34, 0.5, 0.66, 0.78, 0.87, 0.94, 0.98, 1];
 const NR = ROWS.length;
 const NS = NARC + 1;
 const HALF = Math.PI / 2;
 
 /** Where v (0…1 up the page) falls among ROWS (0…1), for sampling the light map. */
-export function rowCoord(v) {
+export function rowCoord(v: number): number {
   let i = 0;
   while (i < NR - 2 && ROWS[i + 1] < v) i++;
   return (i + clamp((v - ROWS[i]) / (ROWS[i + 1] - ROWS[i]), 0, 1)) / (NR - 1);
@@ -32,21 +75,32 @@ export function rowCoord(v) {
 
 // ------------------------------------------------------------------ rigs
 /** A window: n × m small lights over a patch of sky round `dir`, `w` × `h` (half-angles, radians), together `color`. */
-export function windowLights(dir, w, h, color, n = 4, m = 4) {
+export function windowLights(
+  dir: [number, number, number],
+  w: number,
+  h: number,
+  color: [number, number, number],
+  n = 4,
+  m = 4,
+): KeyLight[] {
   const D = new THREE.Vector3(...dir).normalize();
   const X = new THREE.Vector3(0, 0, 1).cross(D).normalize();
   const Y = D.clone().cross(X);
-  const out = [];
+  const out: KeyLight[] = [];
   for (let j = 0; j < m; j++)
     for (let i = 0; i < n; i++) {
       const a = (((i + 0.5) / n) * 2 - 1) * Math.tan(w);
       const b = (((j + 0.5) / m) * 2 - 1) * Math.tan(h);
       const d = D.clone().addScaledVector(X, a).addScaledVector(Y, b).normalize();
-      out.push({ dir: [d.x, d.y, d.z], color: color.map((c) => c / (n * m)), soft: Math.max(w / n, h / m) * 1.25 });
+      out.push({
+        dir: [d.x, d.y, d.z],
+        color: color.map((c) => c / (n * m)) as [number, number, number],
+        soft: Math.max(w / n, h / m) * 1.25,
+      });
     }
   // `color` is what they give a flat page together
   const flat = out.reduce((s, l) => s + Math.max(0, l.dir[2]), 0) / out.length;
-  for (const l of out) l.color = l.color.map((c) => c / flat);
+  for (const l of out) l.color = l.color.map((c) => c / flat) as [number, number, number];
   return out;
 }
 
@@ -54,7 +108,7 @@ export function windowLights(dir, w, h, color, n = 4, m = 4) {
  * Daylight on the book you read: a large window high up on the left, and the bright room. High up, so that a page is
  * brightest lying down, a raised leaf grows darker the steeper it stands, and its shadow gathers in the gutter.
  */
-export function daylight() {
+export function daylight(): LightRig {
   return {
     dome: { color: [0.407, 0.425, 0.448], lean: [-0.12, 0.13] },
     key: windowLights([-0.5, 0.42, 0.76], 0.4, 0.45, [0.605, 0.575, 0.537]),
@@ -63,13 +117,43 @@ export function daylight() {
 }
 
 /** A lamp with a shade: how much of its light goes the way of a point it is seen from in direction l. */
-export function cone(l, lx, ly, lz) {
+export function cone(l: { cone?: LightCone | null }, lx: number, ly: number, lz: number): number {
   const c = l.cone;
   return c ? smoothstep(c.out, c.in, -(lx * c.dir[0] + ly * c.dir[1] + lz * c.dir[2])) : 1;
 }
 
 // ------------------------------------------------------------------ the field
 export class LightField {
+  e: Float32Array;
+  k: Float32Array;
+  v: Float32Array;
+  eh: Uint16Array<ArrayBuffer>;
+  kh: Uint16Array<ArrayBuffer>;
+  vh: Uint16Array<ArrayBuffer>;
+  texE: THREE.DataTexture;
+  texK: THREE.DataTexture;
+  texV: THREE.DataTexture;
+  sh: Uint16Array<ArrayBuffer>;
+  texS: THREE.DataTexture;
+  rho: [number, number, number];
+  px: Float32Array;
+  pz: Float32Array;
+  nx: Float32Array;
+  nz: Float32Array;
+  ds: Float32Array;
+  hl: Float32Array;
+  hr: Float32Array;
+  dl: Float32Array;
+  dr: Float32Array;
+  K: Float32Array;
+  KD: Float32Array;
+  Hp = 0;
+  private _d?: Float32Array;
+  private _t?: Float32Array;
+  private _p?: Int32Array;
+  private _np = 0;
+  private _s?: Float32Array;
+
   constructor() {
     const n = 2 * NS * NR * 4;
     // the room's light (rgb) with flame group 0 (a), the window's (rgb) with group 1 (a), and where light mostly
@@ -81,7 +165,7 @@ export class LightField {
     this.eh = new Uint16Array(n);
     this.kh = new Uint16Array(n);
     this.vh = new Uint16Array(n);
-    const tex = (d) => {
+    const tex = (d: Uint16Array<ArrayBuffer>) => {
       const t = new THREE.DataTexture(d, 2 * NS, NR, THREE.RGBAFormat, THREE.HalfFloatType);
       t.minFilter = t.magFilter = THREE.LinearFilter;
       t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -111,12 +195,12 @@ export class LightField {
   }
 
   /** Index of a station: side 0 right, 1 left. */
-  static at(sd, i) {
+  static at(sd: number, i: number): number {
     return sd ? NS - 1 - i : NS + i;
   }
 
   /** Read the pages' section off a BlockShape. */
-  setShape(shape) {
+  setShape(shape: LightShape): void {
     const { px, pz, nx, nz, ds, hl, hr, dl, dr, K, KD } = this;
     const m = 2 * NS;
     const Wp = shape.d.Wp;
@@ -183,12 +267,12 @@ export class LightField {
   }
 
   /** Light the pages at rest, all at once. */
-  bake(rig) {
+  bake(rig: LightRig): void {
     for (const _ of this.steps(rig)); // eslint-disable-line no-unused-vars
   }
 
   /** … or a row at a time (a generator), so a frame need never wait for it; what is shown changes at the end. */
-  *steps(rig) {
+  *steps(rig: LightRig): Generator<void, void, unknown> {
     const { e, k: ek, v, px, pz, nx, nz, hl, hr, dl, dr, Hp } = this;
     const m = 2 * NS;
     const lean = rig.dome.lean || [0, 0];
@@ -214,7 +298,7 @@ export class LightField {
         // the room: what is left of the half-circle over the page between its two horizons (light still comes in
         // past the head and tail, round whatever stands in the way)
         const tilt = Math.atan2(-ax, az); // how far the page's face leans, + to the right going up
-        const past = (d) => 0.5 * (1 - e0 / Math.hypot(e0, d)) + 0.5 * (1 - e1 / Math.hypot(e1, d));
+        const past = (d: number) => 0.5 * (1 - e0 / Math.hypot(e0, d)) + 0.5 * (1 - e1 / Math.hypot(e1, d));
         const sl = Math.sin(clamp(HALF - hl[i] - tilt, -HALF, HALF));
         const sr = Math.sin(clamp(HALF - hr[i] + tilt, -HALF, HALF));
         const sl0 = Math.sin(clamp(HALF - tilt, -HALF, HALF));
@@ -278,7 +362,7 @@ export class LightField {
   }
 
   /** Hand the light over to the GPU. */
-  show() {
+  show(): void {
     const { e, k: ek, v, px, pz, nx, nz } = this;
     const m = 2 * NS;
     const H = THREE.DataUtils.toHalfFloat;
@@ -297,7 +381,7 @@ export class LightField {
   }
 
   /** How much of a small light at direction l a station sees past its horizons. */
-  sees(i, lx, ly, lz, y, soft) {
+  sees(i: number, lx: number, ly: number, lz: number, y: number, soft: number): number {
     const ax = Math.abs(lx);
     if (ax < 1e-4) return lz > 0 ? 1 : 0;
     const h = lx < 0 ? this.hl[i] : this.hr[i];
@@ -314,7 +398,7 @@ export class LightField {
   }
 
   /** Light the pages throw at each other, over and over until it settles (one row up the page). */
-  bounce(r) {
+  bounce(r: number): void {
     const { e, k: ek, v, K, KD, rho, nx, nz, Hp } = this;
     const m = 2 * NS;
     const y = (ROWS[r] - 0.5) * Hp;
@@ -376,7 +460,7 @@ export class LightField {
 // The boards' borders, the page edges, headbands, spine and table: lit per vertex, from how much of the room and of
 // each light every point sees over the book's own bulk (its height at any place: boards, leaves, sloping fore-edges).
 const NAZ = 16;
-const AZ = Array.from({ length: NAZ }, (_, k) => {
+const AZ: [number, number][] = Array.from({ length: NAZ }, (_, k) => {
   const a = ((k + 0.5) / NAZ) * Math.PI * 2;
   return [Math.cos(a), Math.sin(a)];
 });
@@ -384,8 +468,15 @@ const REACH = [0.03, 0.08, 0.16, 0.28, 0.46, 0.75, 1.2, 1.9, 3, 4.8, 7.5, 12];
 
 /** The book as a height over every place on the table (block, boards, table), from a BlockShape. */
 export class Bulk {
+  tops: BlockTop[];
+  hp: number;
+  boards: BulkBoard[];
+  hc: number;
+  bt: number;
+  kind = 0;
+
   /** boards: [{ x0, x1 }, …] per side (from the gutter outward), `hc` half their height, `bt` their thickness. */
-  constructor(shape, boards, hc, bt, tops = [shape.makeTop(0), shape.makeTop(1)]) {
+  constructor(shape: LightShape, boards: BulkBoard[], hc: number, bt: number, tops: BlockTop[] = [shape.makeTop(0), shape.makeTop(1)]) {
     this.tops = tops;
     this.hp = shape.d.Hp / 2;
     this.boards = boards;
@@ -394,7 +485,7 @@ export class Bulk {
   }
 
   /** Height at (x, y); `kind` is set to 0 table, 1 board, 2 leaves. */
-  at(x, y) {
+  at(x: number, y: number): number {
     const sd = x < 0 ? 1 : 0;
     const ax = x < 0 ? -x : x;
     const ay = y < 0 ? -y : y;
@@ -430,7 +521,19 @@ const _hit = new Float32Array(NAZ);
  * dims or flickers. `lift`: start this far off the surface.
  * `glow`: what the surroundings give back: [table, board, leaves], rgb each.
  */
-export function lightPoints(bulk, rig, P, N, pick, from, to, E, F, glow, lift = 0.012) {
+export function lightPoints(
+  bulk: Bulk,
+  rig: LightRig,
+  P: ArrayLike<number>,
+  N: ArrayLike<number>,
+  pick: ArrayLike<number>,
+  from: number,
+  to: number,
+  E: Float32Array | Float64Array | number[],
+  F: Float32Array | Float64Array | number[],
+  glow: readonly (readonly number[])[],
+  lift = 0.012,
+): void {
   for (let i = from; i < to; i++) {
     const o = pick[i] * 3;
     const nx = N[o];
@@ -458,10 +561,10 @@ export function lightPoints(bulk, rig, P, N, pick, from, to, E, F, glow, lift = 
       const A = nx * cx + ny * cy;
       // the slice of the room over the horizon, and what lies under it
       const zero = nz > 1e-4 ? Math.atan2(-A, nz) : A > 0 ? -HALF : HALF;
-      const from = Math.max(el, zero);
-      const S = (q) => A * (q / 2 + Math.sin(2 * q) / 4) + (nz * Math.sin(q) ** 2) / 2;
+      const start = Math.max(el, zero);
+      const S = (q: number) => A * (q / 2 + Math.sin(2 * q) / 4) + (nz * Math.sin(q) ** 2) / 2;
       const S1 = A * (Math.PI / 4) + nz / 2;
-      const sky = Math.max(0, S1 - S(Math.min(from, HALF)));
+      const sky = Math.max(0, S1 - S(Math.min(start, HALF)));
       const low = Math.max(-HALF, zero);
       const under = el > low ? Math.max(0, S(el) - S(low)) : 0;
       const w = 2 / NAZ;
@@ -472,7 +575,7 @@ export function lightPoints(bulk, rig, P, N, pick, from, to, E, F, glow, lift = 
       b += w * (sky * rig.dome.color[2] * lean + under * c[2]);
       _hit[k] = hit;
     }
-    const seen = (lx, ly, lz, soft) => {
+    const seen = (lx: number, ly: number, lz: number, soft: number) => {
       let a = (Math.atan2(ly, lx) / (Math.PI * 2)) * NAZ - 0.5;
       if (a < 0) a += NAZ;
       const k = Math.floor(a) % NAZ;
@@ -518,7 +621,15 @@ export function lightPoints(bulk, rig, P, N, pick, from, to, E, F, glow, lift = 
 }
 
 /** Light at a place that stands clear, no part of the book in the way: written to E and F at vertex k. */
-export function clearLight(rig, glow, P, N, k, E, F) {
+export function clearLight(
+  rig: LightRig,
+  glow: readonly (readonly number[])[],
+  P: ArrayLike<number>,
+  N: ArrayLike<number>,
+  k: number,
+  E: Float32Array | Float64Array | number[],
+  F: Float32Array | Float64Array | number[],
+): void {
   const o = k * 3;
   const nz = N[o + 2];
   const up = (1 + nz) / 2;

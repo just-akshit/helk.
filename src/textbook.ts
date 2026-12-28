@@ -4,8 +4,8 @@
 
 import { fromOf, leavesOf, pagesAt, spreadOf, startOf, type ReadingMeta } from './leaves.ts';
 import { openPdf, readOutline, type OutlineEntry, type PdfDocument } from './pdfdoc.ts';
-import { NUMS, pdfNames } from './text.js';
-import * as store from './store.js';
+import { NUMS, pdfNames } from './text.ts';
+import * as store from './store.ts';
 import { followsWords, moveMarks, type MarkStroke, type TextMap } from './textmarks.ts';
 
 type Bytes = Uint8Array<ArrayBuffer>;

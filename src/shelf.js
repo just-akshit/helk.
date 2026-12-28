@@ -10,7 +10,7 @@ import { ageBookMaterials, BookModel, bookDims, makeBookMaterials, restyleBookMa
 import { makeSkin, setBindingArt } from './binding.ts';
 import { GATES } from './roomlight.ts';
 import { PAGE_EDGE } from './bookmats.ts';
-import { seedOf } from './years.js';
+import { seedOf } from './years.ts';
 import { coverPicture, printedTexture } from './textures.ts';
 import { coverArt, spineArt } from './stamping.ts';
 import { makeLabel, makePlank, labelText, PLANK_T } from './shelfdeco.ts';
@@ -18,7 +18,7 @@ import { fromOf, leavesOf } from './leaves.ts';
 import { flagsOf, shelfFlagMesh, flagScreenBox, pickBox } from './markers.ts';
 
 import { clamp, smoothDamp, smoothstep } from './anim.ts';
-import * as store from './store.js';
+import * as store from './store.ts';
 
 export const SHELF_Z = -36; // spine plane
 const FACE_PULL = 5; // face-out book comes forward this much

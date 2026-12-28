@@ -5,7 +5,7 @@
 // it is scaled as it brightens, flickers, warms or dims. Only a lamp that has moved asks for the work again.
 
 import * as THREE from 'three';
-import { daylight } from './lightfield.js';
+import { daylight } from './lightfield.ts';
 import { lightUniforms as U } from './bookmats.ts';
 import { DAY, roomLight } from './roomlight.ts';
 

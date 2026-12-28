@@ -14,7 +14,7 @@ import { clamp } from './anim.ts';
 import { bindingKind, makeSkin, setBindingArt, setBindingKind, type LookWithMaterial } from './binding.ts';
 import { PAGE_EDGE } from './bookmats.ts';
 import { leavesOf } from './leaves.ts';
-import { knocked } from './years.js';
+import { knocked } from './years.ts';
 import { makeGates, type GateUniforms } from './roomlight.ts';
 import { bandPicture } from './textures.ts';
 

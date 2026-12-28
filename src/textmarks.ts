@@ -2,7 +2,7 @@
 // again, wherever they are now; what was written by hand keeps its shape and stands beside the line it stood beside.
 
 import { MARKER_COLORS, TOOL_KIND } from './ink.js';
-import { boxes, readPage } from './text.js';
+import { boxes, readPage } from './text.ts';
 import { alongLine, markHigh } from './words.ts';
 
 export type RgbColor = readonly number[];

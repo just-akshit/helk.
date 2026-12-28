@@ -3,11 +3,11 @@
 
 import * as THREE from 'three';
 import { NARC } from './block.ts';
-import { ROWS } from './lightfield.js';
+import { ROWS } from './lightfield.ts';
 import { LEAF_GLSL, SHADE_GLSL } from './airleaf.ts';
 import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { FAR_CM, NEAR_CM } from './papermaps.ts';
-import { CLEAN, LEAF_YEARS_GLSL, NOISE_GLSL, RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
+import { CLEAN, LEAF_YEARS_GLSL, NOISE_GLSL, RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.ts';
 import { LAMP_GLSL, PAST_RIMS_GLSL, roomLight } from './roomlight.ts';
 import type { PaperUniforms, ResolvedPaper } from './paper.ts';
 

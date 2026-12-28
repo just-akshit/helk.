@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { NARC, NLAY, STATIONS } from './block.ts';
 import type { BlockShape, BlockTop } from './block.ts';
-import { ROWS, rowCoord } from './lightfield.js';
+import { ROWS, rowCoord } from './lightfield.ts';
 import { clamp, smoothstep } from './anim.ts';
 
 export interface RigKeyLight {

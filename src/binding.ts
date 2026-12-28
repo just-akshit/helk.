@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { COMMON } from './bookmats.ts';
-import { RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
+import { RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.ts';
 import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { roomLight, ROOM_LIGHT_GLSL, OPEN, type GateUniforms } from './roomlight.ts';
 

@@ -10,7 +10,7 @@ import type * as THREE from 'three';
 import { NARC, STATIONS, layer, layerOf } from './block.ts';
 import type { BlockLayer } from './block.ts';
 import { LV, NN, NR } from './airleaf.ts';
-import { clearLight } from './lightfield.js';
+import { clearLight, type LightRig } from './lightfield.ts';
 import { Piece } from './openbook.ts';
 import { clamp, easeInOutSine, lerp, smoothstep } from './anim.ts';
 
@@ -216,7 +216,7 @@ export class Jump {
   }
 
   /** Its head, tail and fore-edge. */
-  sides(rig: unknown, glow: unknown, leaves: number): void {
+  sides(rig: LightRig, glow: readonly (readonly number[])[], leaves: number): void {
     const { P, N, aEdge, E, F } = this.edges;
     const { Hp, Wp } = this.a.d;
     const out: [number, number] = [0, 0];

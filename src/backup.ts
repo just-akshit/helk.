@@ -5,7 +5,7 @@ import { loadShelves, saveShelves } from './arrange.ts';
 import { fromOf, relay } from './leaves.ts';
 import { turnAround } from './turned.ts';
 import { openPdf } from './pdfdoc.ts';
-import * as store from './store.js';
+import * as store from './store.ts';
 import { carry, setAlike } from './textbook.ts';
 import { unzip, zip } from './zip.ts';
 
@@ -200,7 +200,7 @@ export async function restoreBackup({ parts, lib }: OpenedBackup, metas: BookMet
     await addBook(meta, new Blob([await pdf.arrayBuffer()], { type: 'application/pdf' }), cover && new Blob([await cover.arrayBuffer()], { type: 'image/jpeg' }), await madeOf(made, parts));
     const own = parts.get(`covers/${was.id}.own.jpg`);
     if (own) await store.putOwnCover(meta.id, new Blob([await own.arrayBuffer()], { type: 'image/jpeg' }));
-    for (const [page, strokes] of marks) await store.putMarks(meta.id, page, strokes);
+    for (const [page, strokes] of marks) await store.putMarks(meta.id, page, strokes as unknown[]);
     if (meta.fingerprint) here.set(meta.fingerprint, meta);
     res.added.push(meta);
   }
@@ -259,7 +259,7 @@ async function join(mine: BookMeta, was: BookMeta, marks: Map<number, unknown>, 
     const have = (await store.getMarks(mine.id)) as Map<number, unknown>;
     for (const [page, strokes] of marks)
       if (!have.has(page)) {
-        await store.putMarks(mine.id, page, strokes);
+        await store.putMarks(mine.id, page, strokes as unknown[]);
         added++;
       }
   }

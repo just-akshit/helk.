@@ -4,7 +4,7 @@
 import type * as THREE from 'three';
 import { LeafMesh } from './airleaf.ts';
 import { blankWhite, clearInk, leafUniforms, makePageMaterials } from './bookmats.ts';
-import { BEND_FULL, CLEAN } from './years.js';
+import { BEND_FULL, CLEAN } from './years.ts';
 
 // Whatever covers other things is drawn before them: leaves in the air, then the pages, then the block and the boards
 // (0). What is hidden then costs nothing; the other way round a big screen would draw nearly everything twice.

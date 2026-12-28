@@ -2,13 +2,13 @@
 // annotations flattened in.
 
 import { openPdf, readMeta, readOutline, renderPageToCanvas, canvasToBlob, TONE_V, type OutlineEntry, type PdfDocument } from './pdfdoc.ts';
-import { NUMS, pdfNames } from './text.js';
+import { NUMS, pdfNames } from './text.ts';
 import { chooseLook } from './textures.ts';
 import { bookDims } from './book3d.ts';
 import { strokePolygons, strokeLook } from './ink.js';
 import { fromFor, realPage, startOf } from './leaves.ts';
 import { readsLeft, turnAround, type DirectionDocument, type TurnMeta } from './turned.ts';
-import * as store from './store.js';
+import * as store from './store.ts';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.ts';
 import { loadPdf, type PdfLibCryptModule } from './pdfcrypt.ts';
 import { coverOf, isText, newChoice, printOf, saidOf, typeset, type TextBookInfo } from './textbook.ts';

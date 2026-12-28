@@ -8,7 +8,7 @@
 
 import { renderPageToCanvas, rgbToHsl } from './pdfdoc.ts';
 import { OPS, Util } from '../vendor/pdfjs/pdf.min.mjs';
-import { pdfNames, printedNumbers, readPage } from './text.js';
+import { pdfNames, printedNumbers, readPage } from './text.ts';
 
 /** How a book's cover was told (meta.coverV): before 2, by page 1 alone. */
 export const COVER_V = 2;
@@ -350,7 +350,7 @@ export async function coverCut(doc: PdfDocLike): Promise<number> {
     for (const place of [0.35, 0.65]) {
       const a = Math.max(0, Math.min(N - SOME, Math.round(place * N)));
       const texts: string[] = [];
-      for (let n = a + 1; n <= Math.min(N, a + SOME); n++) texts.push(((await readPage(doc, n)) as { str: string }).str);
+      for (let n = a + 1; n <= Math.min(N, a + SOME); n++) texts.push(((await readPage(doc as unknown as Parameters<typeof readPage>[0], n)) as { str: string }).str);
       const runs = printedNumbers(texts) as [number, number | null][] | null;
       if (runs) for (const [, o] of runs.length ? runs : [[1, 0] as [number, number]]) if (o != null) votes[(a + o) & 1]++;
     }

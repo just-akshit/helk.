@@ -7,8 +7,8 @@ import { clamp } from './anim.ts';
 import { NARC, STATIONS } from './block.ts';
 import { TOOL_KIND, inkSettings, makeStroke } from './ink.js';
 import { firstInside, realPage } from './leaves.ts';
-import { NUMS, pdfNames, plain, printedNumbers, BookText, Numbers, boxes, letterAt, wordAt } from './text.js';
-import * as store from './store.js';
+import { NUMS, pdfNames, plain, printedNumbers, BookText, Numbers, boxes, letterAt, wordAt } from './text.ts';
+import * as store from './store.ts';
 
 const findLetter = letterAt as (t: PageTextData | null, u: number, v: number, d: number, line?: TextLine | null) => LetterMatch | null;
 const toolKinds = TOOL_KIND as Record<string, string>;
@@ -21,6 +21,8 @@ export interface TextLine {
   pitch: number;
   x0: number;
   x1: number;
+  y0: number;
+  y1: number;
   down?: boolean;
 }
 
@@ -315,8 +317,8 @@ export class Words {
 
   // =============================================================== the book's text
   openText(): void {
-    this.text = new BookText(this.meta, this.d.Wp / this.d.Hp) as BookTextInstance;
-    this.nums = new Numbers(this.meta) as NumbersInstance;
+    this.text = new BookText(this.meta as unknown as ConstructorParameters<typeof BookText>[0], this.d.Wp / this.d.Hp) as unknown as BookTextInstance;
+    this.nums = new Numbers(this.meta as unknown as ConstructorParameters<typeof Numbers>[0]) as unknown as NumbersInstance;
     this.search = null; // { q, hits, at }
     this.picked = null; // { page, t, a, b }
     this.follow = null;
@@ -344,7 +346,7 @@ export class Words {
     const all = meta.turned ? Array.from({ length: meta.turned }, (_, i) => text.pages[realPage(meta, i + 1) - 1] || '') : text.pages;
     const runs = labels ? null : (printedNumbers(all) as unknown[] | null);
     meta.nums = { v: NUMS, ...(labels ? { labels } : runs && runs.length ? { runs } : {}) };
-    store.putBook(meta).catch(() => {});
+    store.putBook(meta as unknown as Parameters<typeof store.putBook>[0]).catch(() => {});
     this.syncFlags();
     this.updateBar();
     this.app.ui.onNumbers();
@@ -358,7 +360,7 @@ export class Words {
   /** `v` is printed on page n (null: forget what was said about it): the pages after it count on from there. */
   numberPage(n: number, v: string | null): void {
     this.nums.set(n, v);
-    store.putBook(this.meta).catch(() => {});
+    store.putBook(this.meta as unknown as Parameters<typeof store.putBook>[0]).catch(() => {});
     this.syncFlags();
     this.updateBar();
   }
@@ -505,7 +507,7 @@ export class Words {
       if (!this.active || this.phase !== 'reading' || this.pointers.size !== 1 || !this.pointers.has(p.id) || Math.hypot(p.x - p.x0, p.y - p.y0) > STILL) return;
       const t = this.text.words(hit.page);
       const at = findLetter(t, hit.u, hit.v, 0.5);
-      const w = at && (wordAt(t, at.i) as [number, number] | null);
+      const w = at && t && (wordAt(t, at.i) as [number, number] | null);
       if (!w) return;
       if (this.gesture && this.gesture.mode === 'turn') this.releaseDrag(true); // (the edge it had lifted lies down)
       this.gesture = { mode: 'pick', word: w };

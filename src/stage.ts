@@ -9,7 +9,53 @@
 
 import * as THREE from 'three';
 import { COMMON } from './bookmats.ts';
-import { roomLight, ROOM_LIGHT_GLSL, PAST_RIMS_GLSL, SOLE_GLSL, OPEN, DAY } from './roomlight.ts';
+import { roomLight, ROOM_LIGHT_GLSL, PAST_RIMS_GLSL, SOLE_GLSL, OPEN, DAY, type RoomLightUniforms, type GateUniforms } from './roomlight.ts';
+
+export interface StageBook {
+  x: number;
+  z: number;
+  yaw: number;
+  w: number;
+  t: number;
+  y0: number;
+  y1: number;
+  color: { r: number; g: number; b: number };
+}
+
+export interface StageStandOptions {
+  rows: (number | undefined)[];
+  sweep: boolean;
+  back: number;
+  front: number;
+  mirror: number;
+  ledge?: number;
+}
+
+export interface StageUniforms extends RoomLightUniforms, GateUniforms {
+  unproject: THREE.IUniform<THREE.Matrix4>;
+  eye: THREE.IUniform<THREE.Vector3>;
+  floors: THREE.IUniform<number[]>;
+  ledge: THREE.IUniform<number>;
+  lips: THREE.IUniform<THREE.Vector2[]>;
+  ground: THREE.IUniform<THREE.Vector4>;
+  boxA: THREE.IUniform<THREE.Vector4[]>;
+  boxB: THREE.IUniform<THREE.Vector4[]>;
+  boxC: THREE.IUniform<THREE.Vector3[]>;
+  boxes: THREE.IUniform<number>;
+  tShare: THREE.IUniform<THREE.Texture>;
+  tMirror: THREE.IUniform<THREE.Texture>;
+  levels: THREE.IUniform<THREE.Vector3>;
+  black: THREE.IUniform<number>;
+  paint: THREE.IUniform<THREE.Vector3>;
+  under: THREE.IUniform<THREE.Vector3>;
+  strength: THREE.IUniform<number>;
+}
+
+interface StageApp {
+  palette: {
+    under(u: StageUniforms): void;
+  };
+}
 
 const MAX = 24; // boxes at once
 const FLOORS = 3;
@@ -300,9 +346,26 @@ vec3 stageLamps(vec4 s, vec3 p) {
 `;
 
 export class Stage {
-  constructor(app) {
+  app: StageApp;
+  fine: THREE.WebGLRenderTarget;
+  coarse: THREE.WebGLRenderTarget;
+  rush: boolean;
+  uniforms: StageUniforms;
+  pass: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  cam: THREE.Camera;
+  stale: boolean;
+
+  constructor(app: StageApp) {
     this.app = app;
-    const small = () => new THREE.WebGLRenderTarget(4, 4, { count: 2, type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const small = () =>
+      new THREE.WebGLRenderTarget(4, 4, {
+        count: 2,
+        type: THREE.HalfFloatType,
+        depthBuffer: false,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+      });
     this.fine = small();
     this.coarse = small(); // while the books rush past
     this.rush = false;
@@ -328,7 +391,16 @@ export class Stage {
       under: { value: new THREE.Vector3(1, 1, 1) }, // the page's background as it is now (as the screen has it)
       strength: { value: 1 },
     };
-    const mat = (fragmentShader, more) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: this.uniforms, vertexShader: QUAD, fragmentShader, depthTest: false, depthWrite: false, ...more });
+    const mat = (fragmentShader: string, more?: THREE.ShaderMaterialParameters) =>
+      new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: this.uniforms as unknown as Record<string, THREE.IUniform>,
+        vertexShader: QUAD,
+        fragmentShader,
+        depthTest: false,
+        depthWrite: false,
+        ...more,
+      });
     const geo = new THREE.PlaneGeometry(2, 2);
     this.pass = new THREE.Mesh(geo, mat(PASS));
     this.pass.frustumCulled = false;
@@ -399,20 +471,20 @@ void main() {
   }
 
   /** How much of it is there: 1 on the shelf … 0 for a book lying open on the table. */
-  set strength(k) {
+  set strength(k: number) {
     this.uniforms.strength.value = k;
     this.mesh.visible = k > 0.004;
   }
 
   /** The books rush past, too fast to see how fine their shade on the ground is: half as fine will do. */
-  set rushing(on) {
+  set rushing(on: boolean) {
     if (on === this.rush) return;
     this.rush = on;
     this.stale = true;
   }
 
   /** The books: [{ x, z, yaw, w, t (half its width and thickness; -1: it's round), y0, y1, color }] in the room's units. */
-  lay(books) {
+  lay(books: StageBook[]): void {
     const u = this.uniforms;
     const n = Math.min(MAX, books.length);
     for (let i = 0; i < n; i++) {
@@ -426,7 +498,7 @@ void main() {
   }
 
   /** What they stand on. rows: the visible shelves' heights; back, front: from the wall to the boards' front edge; ledge: how thick boards of the wall's own are. */
-  stand({ rows, sweep, back, front, mirror, ledge = 0 }) {
+  stand({ rows, sweep, back, front, mirror, ledge = 0 }: StageStandOptions): void {
     const u = this.uniforms;
     u.ledge.value = ledge;
     u.floors.value = [0, 1, 2].map((i) => rows[i] ?? -1e4);
@@ -435,7 +507,7 @@ void main() {
     this.stale = true;
   }
 
-  render(renderer, camera) {
+  render(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
     if (!this.mesh.visible) return;
     const u = this.uniforms;
     this.app.palette.under(u);
@@ -453,7 +525,7 @@ void main() {
     u.eye.value.copy(camera.position);
     if (u.ground.value.z < 0.5) {
       u.lips.value.forEach((l, i) => {
-        const y = (k) => _day.set(camera.position.x, u.floors.value[i] - k, u.ground.value.y).project(camera).y * 0.5 + 0.5;
+        const y = (k: number) => _day.set(camera.position.x, u.floors.value[i] - k, u.ground.value.y).project(camera).y * 0.5 + 0.5;
         l.set(y(0), y(u.ledge.value));
       });
     }
@@ -463,7 +535,7 @@ void main() {
     renderer.setRenderTarget(was);
   }
 
-  dispose() {
+  dispose(): void {
     this.fine.dispose();
     this.coarse.dispose();
   }

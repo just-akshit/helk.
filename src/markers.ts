@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { makeSkin } from './binding.ts';
 import { fromOf, leavesOf, pageOf } from './leaves.ts';
-import { Numbers } from './text.js';
+import { Numbers } from './text.ts';
 
 export interface Flag {
   key: string;

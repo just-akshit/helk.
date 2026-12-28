@@ -3,7 +3,7 @@
 import { ICON } from './icons.ts';
 import { PAPER_TYPES } from './paper.ts';
 import { openPdf, renderPageToCanvas } from './pdfdoc.ts';
-import * as store from './store.js';
+import * as store from './store.ts';
 import { abandon, keepChoice, newChoice, typeset, writtenIn } from './textbook.ts';
 import { CURIOS, START, STEPS, STYLES, TYPES, lookFor } from './type/styles.ts';
 import { $, choose, esc, fill, slider } from './ui-common.ts';
@@ -385,7 +385,7 @@ export class TypeUI {
 
   async typePicture(meta: TypeBookMeta, choice: TypeChoice): Promise<TypePicture> {
     const file = async (): Promise<{ name: string; bytes: ArrayBuffer }> => {
-      const { src, srcName } = await store.getMade(meta.id);
+      const { src, srcName } = (await store.getMade(meta.id)) as { src: Blob; srcName: string };
       return { name: srcName, bytes: await src.arrayBuffer() };
     };
     const made = (await typeset({ key: meta.fingerprint, file, choice, only: 1 })) as {
