@@ -5,7 +5,7 @@ import { sha256Hex } from './sync.ts';
 import { Shelf, SHELF_Z } from './shelf.js';
 import { Reader } from './reader.js';
 import { Lighting } from './lighting.js';
-import { Palette, WALLS } from './palette.js';
+import { Palette, WALLS } from './palette.ts';
 import { Stage } from './stage.js';
 import { LampShow } from './lampshow.js';
 import { Titles } from './titles.js';
