@@ -57,6 +57,11 @@ export function isEncryptedEnvelope(val: unknown): val is EncryptedEnvelope {
   return v.__enc === 1 && typeof v.iv === 'string' && typeof v.ct === 'string';
 }
 
+/** Drop all cached derived AES-GCM keys from memory. */
+export function clearKeyCache(): void {
+  keyCache.clear();
+}
+
 /**
  * Derive a non-extractable 256-bit AES-GCM key from a passphrase and base64 salt.
  * Cached in memory per `(passphrase, saltB64)` so PBKDF2 runs once per session.

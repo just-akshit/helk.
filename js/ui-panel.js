@@ -258,7 +258,7 @@ export class PanelUI {
              <input id="st-sync-token" type="password" placeholder="Bearer token" aria-label="Sync bearer token" autocomplete="off">
              <input id="st-sync-pass" type="password" placeholder="Encryption passphrase (optional)" aria-label="Sync encryption passphrase" autocomplete="off">
            </div>
-           <p class="quiet" style="margin-top:4px">Optional E2E encryption. Losing your passphrase makes synced data unrecoverable.</p>
+           <p class="quiet" style="margin-top:4px">Optional E2E encryption. Losing your passphrase makes synced data unrecoverable. Enable on one device and wait for Sync: ok before connecting a second device.</p>
            <div class="line" style="margin-top:8px;gap:6px;flex-wrap:wrap">
              <button type="button" class="btn" id="st-sync-save">Save</button>
              <button type="button" class="btn" id="st-sync-test">Test</button>

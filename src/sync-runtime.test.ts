@@ -12,6 +12,7 @@ import {
   SHELF_TOMBSTONES_KEY,
 } from './sync-runtime.ts';
 import { sha256Hex } from './sync.ts';
+import { deriveKey, generateSalt } from './crypto.ts';
 import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
 
 function withMemoryLocalStorage(fn: (mem: Map<string, string>) => void | Promise<void>) {
@@ -318,4 +319,65 @@ test('applyRemoteRecords handles mark upsert, stale rejection, deviceId tie-brea
   ]);
   assert.equal(rows.get('b1|3')?.deleted, true);
   assert.deepEqual(rows.get('b1|3')?.strokes, []);
+});
+
+test('syncBlobs skips re-encrypting and uploading when server already has fileEncSha256 / coverEncSha256', async () => {
+  const encKey = await deriveKey('pass', generateSalt());
+  const fileBlob = new Blob(['%PDF-1.4 already encrypted']);
+  const coverBlob = new Blob(['cover-bytes']);
+  const fileEncHash = 'a'.repeat(64);
+  const coverEncHash = 'b'.repeat(64);
+  const book: BookMeta = {
+    id: 'b-enc',
+    title: 'Already Synced',
+    pages: 1,
+    aspect: 0.7,
+    size: fileBlob.size,
+    fileName: 'b.pdf',
+    fileSha256: await sha256Hex(fileBlob),
+    fileEncSha256: fileEncHash,
+    coverSha256: await sha256Hex(coverBlob),
+    coverEncSha256: coverEncHash,
+    addedAt: 1,
+    bookmarks: [],
+  };
+
+  const hasCalls: string[] = [];
+  let uploadCalls = 0;
+  let putBookCalls = 0;
+  const uploaded = new Set<string>();
+
+  const res = await syncBlobs(
+    {
+      hasBlob: async (h) => {
+        hasCalls.push(h);
+        return h === fileEncHash || h === coverEncHash;
+      },
+      uploadBlob: async () => {
+        uploadCalls++;
+        return '';
+      },
+      downloadBlob: async () => {
+        throw new Error('should not download');
+      },
+    },
+    {
+      listBooks: async () => [book],
+      putBook: async () => {
+        putBookCalls++;
+      },
+      getFile: async () => fileBlob,
+      getCover: async () => coverBlob,
+      getOwnCover: async () => undefined,
+      putCover: async () => {},
+    },
+    { uploaded, encKey },
+  );
+
+  assert.deepEqual(hasCalls, [fileEncHash, coverEncHash]);
+  assert.equal(uploadCalls, 0);
+  assert.equal(putBookCalls, 0);
+  assert.equal(res.uploaded, 0);
+  assert.ok(uploaded.has(fileEncHash));
+  assert.ok(uploaded.has(coverEncHash));
 });

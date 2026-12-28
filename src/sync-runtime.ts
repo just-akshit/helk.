@@ -1,7 +1,7 @@
 // Opt-in browser sync wiring (Phase 3.4, 3.5 & 3.6 C1/C2).
 // Zero network calls and zero DOM changes unless localStorage['helk-sync-url'] is configured.
 
-import { decryptBlob, encryptBlob } from './crypto.ts';
+import { clearKeyCache, decryptBlob, encryptBlob } from './crypto.ts';
 import { SyncClient, getDeviceId, sha256Hex, type OutboxEntry, type SyncStatus } from './sync.ts';
 import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
 
@@ -144,6 +144,7 @@ export function clearSyncConfig(): void {
   writeKey(SYNC_PASSPHRASE_KEY, '');
   writeKey(SYNC_SALT_KEY, '');
   writeKey(SYNC_CURSOR_KEY, '');
+  clearKeyCache();
   teardownActive();
 }
 
@@ -268,6 +269,8 @@ export async function syncBlobs(
         if (encKey) {
           if (book.fileEncSha256 && (uploadedSet.has(book.fileEncSha256) || skippedSet.has(book.fileEncSha256))) {
             /* already synced or skipped */
+          } else if (book.fileEncSha256 && (await client.hasBlob(book.fileEncSha256))) {
+            uploadedSet.add(book.fileEncSha256);
           } else if (fileBlob.size + 29 > maxBytes) {
             const key = book.fileEncSha256 || hash || book.id;
             skippedSet.add(key);
@@ -294,7 +297,11 @@ export async function syncBlobs(
 
     if (localCover && book.coverSha256) {
       if (encKey) {
-        if (!book.coverEncSha256 || (!uploadedSet.has(book.coverEncSha256) && !skippedSet.has(book.coverEncSha256))) {
+        if (book.coverEncSha256 && (uploadedSet.has(book.coverEncSha256) || skippedSet.has(book.coverEncSha256))) {
+          /* already synced or skipped */
+        } else if (book.coverEncSha256 && (await client.hasBlob(book.coverEncSha256))) {
+          uploadedSet.add(book.coverEncSha256);
+        } else {
           const encBytes = await encryptBlob(encKey, localCover);
           const encHash = await sha256Hex(encBytes);
           if (book.coverEncSha256 !== encHash && store.putBook) {
