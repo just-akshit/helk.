@@ -1,13 +1,27 @@
-// Opt-in browser sync wiring (Phase 3.4, 3.5 & 3.6 C1).
+// Opt-in browser sync wiring (Phase 3.4, 3.5 & 3.6 C1/C2).
 // Zero network calls and zero DOM changes unless localStorage['helk-sync-url'] is configured.
 
-import { SyncClient, getDeviceId, type OutboxEntry, type SyncStatus } from './sync.ts';
+import { SyncClient, getDeviceId, sha256Hex, type OutboxEntry, type SyncStatus } from './sync.ts';
 import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
 
 export const SYNC_URL_KEY = 'helk-sync-url';
 export const SYNC_TOKEN_KEY = 'helk-sync-token';
 export const SYNC_CURSOR_KEY = 'helk-sync-cursor';
 export const SHELF_TOMBSTONES_KEY = 'helk-sync-shelf-tombstones';
+export const MAX_BLOB_BYTES = 250 * 1024 * 1024; // matches Go server default MaxSizeBytes
+
+const LOCAL_BOOK_KEYS = [
+  'spread',
+  'openedAt',
+  'side',
+  'back',
+  'near',
+  'flagNames',
+  'progressUpdatedAt',
+  'progressDeviceId',
+  'bookmarksUpdatedAt',
+  'bookmarksDeviceId',
+] as const;
 
 export interface StoreBridge {
   getOutbox: () => Promise<OutboxEntry[]>;
@@ -15,8 +29,14 @@ export interface StoreBridge {
   getNote: (id: string) => Promise<Note | undefined>;
   putNote: (note: Note, opts?: { fromSync?: boolean }) => Promise<void>;
   getBook?: (id: string) => Promise<BookMeta | undefined>;
+  listBooks?: () => Promise<BookMeta[]>;
   putBook?: (book: BookMeta, opts?: { fromSync?: boolean }) => Promise<void>;
   deleteBook?: (id: string, opts?: { fromSync?: boolean }) => Promise<void>;
+  getFile?: (id: string) => Promise<Blob | undefined>;
+  putFile?: (id: string, blob: Blob) => Promise<void>;
+  getCover?: (id: string) => Promise<Blob | undefined>;
+  getOwnCover?: (id: string) => Promise<Blob | undefined>;
+  putCover?: (id: string, blob: Blob, own?: boolean) => Promise<void>;
   loadShelves?: () => Shelf[];
   saveShelves?: (list: Shelf[], opts?: { fromSync?: boolean }) => void;
 }
@@ -119,6 +139,101 @@ export async function testSyncConnection(rawUrl: string, token: string): Promise
   }
 }
 
+/** Download a blob and verify its SHA-256 matches `expectedHash` before returning it. */
+export async function downloadVerifiedBlob(client: Pick<SyncClient, 'downloadBlob'>, expectedHash: string): Promise<Blob> {
+  const blob = await client.downloadBlob(expectedHash);
+  const actual = await sha256Hex(blob);
+  if (actual !== expectedHash) {
+    throw new Error(`blob checksum mismatch (expected ${expectedHash.slice(0, 8)}, got ${actual.slice(0, 8)})`);
+  }
+  return blob;
+}
+
+export interface BlobSyncOptions {
+  uploaded?: Set<string>;
+  skipped?: Set<string>;
+  maxBytes?: number;
+  onProgress?: (detail: string) => void;
+}
+
+/**
+ * Sequential blob sync: uploads local files/covers (HEAD dedup, lazy fileSha256 backfill,
+ * client ceiling & 413 skip-set) and eagerly downloads missing tiny cover thumbnails.
+ * Full PDFs/EPUBs download lazily on open via `ensureLocalBookFile`.
+ */
+export async function syncBlobs(
+  client: Pick<SyncClient, 'hasBlob' | 'uploadBlob' | 'downloadBlob'>,
+  store: Pick<StoreBridge, 'listBooks' | 'putBook' | 'getFile' | 'getCover' | 'getOwnCover' | 'putCover'>,
+  opts: BlobSyncOptions = {},
+): Promise<{ uploaded: number; downloadedCovers: number; skipped: number }> {
+  if (!store.listBooks) return { uploaded: 0, downloadedCovers: 0, skipped: 0 };
+  const uploadedSet = opts.uploaded ?? new Set<string>();
+  const skippedSet = opts.skipped ?? new Set<string>();
+  const maxBytes = opts.maxBytes ?? MAX_BLOB_BYTES;
+
+  const books = await store.listBooks();
+  let uploaded = 0;
+  let downloadedCovers = 0;
+  let skipped = 0;
+
+  const tryUpload = async (blob: Blob, hash: string, label: string) => {
+    if (uploadedSet.has(hash) || skippedSet.has(hash)) return;
+    if (blob.size > maxBytes) {
+      skippedSet.add(hash);
+      skipped++;
+      opts.onProgress?.(`Skipped ${label} (> ${Math.round(maxBytes / (1024 * 1024))} MiB)`);
+      return;
+    }
+    try {
+      opts.onProgress?.(`Syncing ${label}…`);
+      await client.uploadBlob(blob, hash);
+      uploadedSet.add(hash);
+      uploaded++;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('413')) {
+        skippedSet.add(hash);
+        skipped++;
+        opts.onProgress?.(`Server rejected ${label} (413 too large)`);
+        return;
+      }
+      throw err;
+    }
+  };
+
+  for (const book of books) {
+    // 1. File upload (with lazy fileSha256 backfill for pre-existing books).
+    if (store.getFile) {
+      const fileBlob = await store.getFile(book.id);
+      if (fileBlob) {
+        let hash = book.fileSha256;
+        if (!hash && store.putBook) {
+          hash = await sha256Hex(fileBlob);
+          book.fileSha256 = hash;
+          await store.putBook(book);
+        }
+        if (hash) await tryUpload(fileBlob, hash, book.title || book.fileName);
+      }
+    }
+
+    // 2. Cover upload or eager background download.
+    const isOwn = book.look && book.look.coverMode === 'own';
+    const localCover = isOwn
+      ? (await store.getOwnCover?.(book.id)) ?? (await store.getCover?.(book.id))
+      : await store.getCover?.(book.id);
+
+    if (localCover && book.coverSha256) {
+      await tryUpload(localCover, book.coverSha256, `cover: ${book.title || book.id}`);
+    } else if (!localCover && book.coverSha256 && store.putCover) {
+      const cov = await downloadVerifiedBlob(client, book.coverSha256);
+      await store.putCover(book.id, cov, !!isOwn);
+      downloadedCovers++;
+    }
+  }
+
+  return { uploaded, downloadedCovers, skipped };
+}
+
 /**
  * Apply pulled records (note, book, progress, bookmark, shelf) using LWW + deviceId tie-break.
  * Every write passes `{ fromSync: true }` to prevent echo loops into the outbox.
@@ -179,26 +294,20 @@ export async function applyRemoteRecords(
           libraryChanged = true;
         }
       } else if (rec.payload && typeof rec.payload === 'object') {
-        const merged: BookMeta = {
+        const merged: Record<string, unknown> = {
           ...(local ?? {}),
           ...(rec.payload as BookMeta),
           id: rec.id,
           bookmarks: local?.bookmarks ?? (rec.payload as BookMeta).bookmarks ?? [],
-          // Preserve locally-newer progress & bookmark fields.
-          ...(local?.spread !== undefined ? { spread: local.spread } : {}),
-          ...(local?.openedAt !== undefined ? { openedAt: local.openedAt } : {}),
-          ...(local?.side !== undefined ? { side: local.side } : {}),
-          ...(local?.back !== undefined ? { back: local.back } : {}),
-          ...(local?.near !== undefined ? { near: local.near } : {}),
-          ...(local?.flagNames !== undefined ? { flagNames: local.flagNames } : {}),
-          ...(local?.progressUpdatedAt !== undefined ? { progressUpdatedAt: local.progressUpdatedAt } : {}),
-          ...(local?.progressDeviceId !== undefined ? { progressDeviceId: local.progressDeviceId } : {}),
-          ...(local?.bookmarksUpdatedAt !== undefined ? { bookmarksUpdatedAt: local.bookmarksUpdatedAt } : {}),
-          ...(local?.bookmarksDeviceId !== undefined ? { bookmarksDeviceId: local.bookmarksDeviceId } : {}),
           updatedAt: rec.updatedAt,
           deviceId: rec.deviceId,
         };
-        await store.putBook(merged, { fromSync: true });
+        if (local) {
+          for (const k of LOCAL_BOOK_KEYS) {
+            if (local[k] !== undefined) merged[k] = local[k];
+          }
+        }
+        await store.putBook(merged as unknown as BookMeta, { fromSync: true });
         libraryChanged = true;
       }
       continue;
@@ -207,22 +316,22 @@ export async function applyRemoteRecords(
     if (rec.kind === 'progress' && store.getBook && store.putBook) {
       const local = await store.getBook(rec.id);
       if (!local || rec.deleted || !rec.payload || typeof rec.payload !== 'object') continue;
-      const prev = { updatedAt: local.progressUpdatedAt, deviceId: local.progressDeviceId };
-      if (!remoteWins(prev, rec)) continue;
+      if (!remoteWins({ updatedAt: local.progressUpdatedAt, deviceId: local.progressDeviceId }, rec)) continue;
       const p = rec.payload as Partial<BookMeta>;
-      await store.putBook(
-        {
-          ...local,
-          ...(p.spread !== undefined ? { spread: p.spread } : {}),
-          ...(p.openedAt !== undefined ? { openedAt: p.openedAt } : {}),
-          ...(p.side !== undefined ? { side: p.side } : {}),
-          ...(p.back !== undefined ? { back: p.back } : {}),
-          ...(p.near !== undefined ? { near: p.near } : {}),
-          progressUpdatedAt: rec.updatedAt,
-          progressDeviceId: rec.deviceId,
-        },
-        { fromSync: true },
-      );
+      const next: BookMeta = {
+        ...local,
+        ...(p.spread !== undefined ? { spread: p.spread } : {}),
+        ...(p.openedAt !== undefined ? { openedAt: p.openedAt } : {}),
+        progressUpdatedAt: rec.updatedAt,
+        progressDeviceId: rec.deviceId,
+      };
+      // Clear optional position fields when absent/null remotely so they don't stick.
+      const mutable = next as unknown as Record<string, unknown>;
+      for (const k of ['side', 'back', 'near'] as const) {
+        if (p[k] === undefined || p[k] === null) delete mutable[k];
+        else mutable[k] = p[k];
+      }
+      await store.putBook(next, { fromSync: true });
       libraryChanged = true;
       continue;
     }
@@ -230,8 +339,7 @@ export async function applyRemoteRecords(
     if (rec.kind === 'bookmark' && store.getBook && store.putBook) {
       const local = await store.getBook(rec.id);
       if (!local || rec.deleted || !rec.payload || typeof rec.payload !== 'object') continue;
-      const prev = { updatedAt: local.bookmarksUpdatedAt, deviceId: local.bookmarksDeviceId };
-      if (!remoteWins(prev, rec)) continue;
+      if (!remoteWins({ updatedAt: local.bookmarksUpdatedAt, deviceId: local.bookmarksDeviceId }, rec)) continue;
       const p = rec.payload as { bookmarks?: BookMeta['bookmarks']; flagNames?: Record<string, string> };
       await store.putBook(
         {
@@ -287,15 +395,6 @@ export async function applyRemoteRecords(
   return { noteBookIds: [...noteBookIds], libraryChanged };
 }
 
-/** Convenience wrapper kept for callers/tests expecting only touched note book IDs. */
-export async function applyRemoteNotes(
-  store: Pick<StoreBridge, 'getNote' | 'putNote'>,
-  changes: SyncRecord[],
-): Promise<string[]> {
-  const { noteBookIds } = await applyRemoteRecords(store, changes);
-  return noteBookIds;
-}
-
 function makeStatusPill(): { set: (status: SyncStatus, detail?: string) => void; remove: () => void } {
   document.getElementById('sync-pill')?.remove();
   const pill = document.createElement('div');
@@ -315,6 +414,7 @@ function makeStatusPill(): { set: (status: SyncStatus, detail?: string) => void;
   };
 }
 
+let activeClient: SyncClient | null = null;
 let activeTeardown: (() => void) | null = null;
 let activeRun: (() => Promise<{ ok: boolean; error?: string }>) | null = null;
 
@@ -324,10 +424,23 @@ function teardownActive(): void {
     activeTeardown = null;
   }
   activeRun = null;
+  activeClient = null;
 }
 
 export function triggerSyncNow(): Promise<{ ok: boolean; error?: string }> {
   return activeRun ? activeRun() : Promise.resolve({ ok: false, error: 'Not connected.' });
+}
+
+/** Lazy on-open download of a book's PDF/EPUB blob with SHA-256 verification before IDB save. */
+export async function ensureLocalBookFile(
+  bookId: string,
+  expectedHash: string,
+  store: Pick<StoreBridge, 'putFile'>,
+): Promise<Blob | null> {
+  if (!activeClient || !store.putFile) return null;
+  const blob = await downloadVerifiedBlob(activeClient, expectedHash);
+  await store.putFile(bookId, blob);
+  return blob;
 }
 
 export function initSync(store: StoreBridge): SyncClient | null {
@@ -338,7 +451,10 @@ export function initSync(store: StoreBridge): SyncClient | null {
   const client = new SyncClient(url, getDeviceId(), {
     token: () => readKey(SYNC_TOKEN_KEY) || null,
   });
+  activeClient = client;
   const pill = makeStatusPill();
+  const uploadedHashes = new Set<string>();
+  const skippedHashes = new Set<string>();
 
   const applyRemote = async (changes: SyncRecord[]) => {
     const { noteBookIds, libraryChanged } = await applyRemoteRecords(store, changes);
@@ -363,10 +479,20 @@ export function initSync(store: StoreBridge): SyncClient | null {
         setCursor: (seq) => writeKey(SYNC_CURSOR_KEY, String(seq)),
         onStatus: pill.set,
       });
+      const blobRes = await syncBlobs(client, store, {
+        uploaded: uploadedHashes,
+        skipped: skippedHashes,
+        onProgress: (detail) => pill.set('syncing', detail),
+      });
+      pill.set('idle', blobRes.skipped ? `${blobRes.skipped} oversized blob(s) skipped` : '');
+      if (blobRes.downloadedCovers > 0 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('helk-library-changed'));
+      }
       return { ok: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn('sync failed', err);
+      pill.set('error', message);
       return { ok: false, error: message };
     }
   };

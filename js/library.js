@@ -12,6 +12,7 @@ import * as store from './store.js';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';
 import { loadPdf } from './pdfcrypt.js';
 import { coverOf, isText, newChoice, printOf, saidOf, typeset } from './textbook.js';
+import { sha256Hex } from '../src/sync.ts';
 
 function newId() {
   return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -54,6 +55,8 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
         }
         const { meta, pdf, cover, made } = await makeBook(file, buf, fp, (x) => onProgress && onProgress(i + x - 0.5, list.length, file.name));
         Object.assign(meta, { addedAt: Date.now() + i, ...(about && { source: about.source }), ...(about && about.title && about.sure && { title: about.title }), ...(about && about.author && (about.sure || !meta.author) && { author: about.author }), shelf, shelfName, section: (shelf && sectionFor && sectionFor(file)) || null, ...(order != null ? { order: order + i } : {}) });
+        meta.fileSha256 = await sha256Hex(pdf).catch(() => undefined);
+        if (cover) meta.coverSha256 = await sha256Hex(cover).catch(() => undefined);
         await store.addBook(meta, pdf, cover, made);
         known.add(fp);
         added.push(meta);
@@ -106,6 +109,8 @@ export async function importFiles(files, existing, onProgress, { shelf = null, s
       if (fromFor(meta) > 1) meta.from = fromFor(meta);
       await namePages(meta, doc);
       if ((about && about.rtl) || (await readsLeft(doc))) turnAround(meta);
+      meta.fileSha256 = await sha256Hex(buf).catch(() => undefined);
+      if (coverBlob) meta.coverSha256 = await sha256Hex(coverBlob).catch(() => undefined);
       await store.addBook(meta, new Blob([buf], { type: 'application/pdf' }), coverBlob);
       known.add(fp);
       added.push(meta);

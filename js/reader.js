@@ -225,8 +225,14 @@ export class Reader {
       this.prefetchSpread(this.sTarget, 0); // (those there are, already)
     });
     Promise.all([store.getFile(this.meta.id), known])
-      .then(([blob]) => {
-        if (!blob) throw new Error('This book file is not downloaded yet (sync blobs arrive in the next update).');
+      .then(async ([blob]) => {
+        if (!blob && this.meta.fileSha256) {
+          this.app.ui.toast('Downloading book…', 60000);
+          const { ensureLocalBookFile } = await import('../src/sync-runtime.ts');
+          blob = await ensureLocalBookFile(this.meta.id, this.meta.fileSha256, store);
+          this.app.ui.toast('Downloaded.', 1200);
+        }
+        if (!blob) throw new Error('This book file is not downloaded yet.');
         return Promise.all([blob.arrayBuffer().then((buf) => openBookPdf(buf, this.meta)), Painter.hire(blob, this.meta)]);
       })
       .then(([doc, painter]) => {

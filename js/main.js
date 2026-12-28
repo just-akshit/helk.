@@ -932,7 +932,10 @@ class App {
     // (as it will be seen: cut to the board)
     const e = this.shelf.all.get(meta.id);
     const { cloth, ink, accent } = chooseLook(meta.id, meta.title, { ...analyseCover(coverPicture(c, e ? e.d.Wc / e.d.Hc : meta.aspect)), designed: true });
-    await store.putOwnCover(meta.id, await canvasToBlob(c, 'image/jpeg', 0.9));
+    const ownCoverBlob = await canvasToBlob(c, 'image/jpeg', 0.9);
+    await store.putOwnCover(meta.id, ownCoverBlob);
+    const { sha256Hex } = await import('../src/sync.ts');
+    meta.coverSha256 = await sha256Hex(ownCoverBlob).catch(() => meta.coverSha256);
     c.width = c.height = 1;
     this.setLook(meta, { coverMode: 'own', cloth, ink, accent });
   }
