@@ -405,6 +405,28 @@ export class BookUI {
     };
     renderTyped();
 
+    if (this._onNotesChanged) window.removeEventListener('helk-notes-changed', this._onNotesChanged);
+    this._onNotesChanged = (e) => {
+      if (!box.isConnected) {
+        window.removeEventListener('helk-notes-changed', this._onNotesChanged);
+        this._onNotesChanged = null;
+        return;
+      }
+      const ids = e.detail && e.detail.bookIds;
+      if (!Array.isArray(ids) || !ids.includes(meta.id)) return;
+      const activeTa = typedWrap.querySelector('.note-input');
+      const prevText = activeTa ? activeTa.value : '';
+      const hadFocus = activeTa && document.activeElement === activeTa;
+      renderTyped().then(() => {
+        if (!prevText && !hadFocus) return;
+        const nextTa = typedWrap.querySelector('.note-input');
+        if (!nextTa) return;
+        if (prevText) nextTa.value = prevText;
+        if (hadFocus) nextTa.focus();
+      });
+    };
+    window.addEventListener('helk-notes-changed', this._onNotesChanged);
+
     const rows = [];
     for (const s of meta.bookmarks || []) rows.push({ page: pageOf(r.d.from, meta.pages, s), flag: s });
     for (const page of ink.pagesWithMarks()) for (const g of notesOn(ink.marks.get(page), ink.aspect)) rows.push({ page, ...g });
