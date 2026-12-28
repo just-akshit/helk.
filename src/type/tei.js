@@ -4,7 +4,7 @@
 
 import { B, I, LNUM, SUP } from './faces.js';
 import { parse, one, all, textOf } from './markup.ts';
-import { isDta, readDta } from './dta.js';
+import { isDta, readDta } from './dta.ts';
 import { flat, longNames, nameOf, settle, speakersIn } from './plays.js';
 import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from './prose.js';
 export { bookName };
