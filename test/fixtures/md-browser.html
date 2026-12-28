@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><title>Markdown migration verification</title>
+<pre id="result">Running synthetic Markdown checks</pre>
+<script type="module">
+import { readMd, isMarkdown } from '../../src/type/md.ts';
+import { readMd as original, isMarkdown as detectOriginal } from './md-original.js';
+import { mdCases } from './md-cases.ts';
+const fresh = () => ({ title: '', author: '', lang: '', year: 0, blocks: [], notes: new Map(), images: new Map(), others: [], rights: [] });
+const normalize = value => JSON.stringify(value, (_, v) => v instanceof Map ? [...v] : v);
+try {
+  const results = mdCases.map(([label, raw]) => {
+    const actual = fresh(), expected = fresh();
+    if (readMd(raw, 'synthetic.md', actual) !== actual) throw Error(label + ': identity');
+    original(raw, 'synthetic.md', expected);
+    if (normalize(actual) !== normalize(expected) || isMarkdown(raw) !== detectOriginal(raw)) throw Error(label + ': parity');
+    return { label, blocks: actual.blocks.length, notes: actual.notes.size };
+  });
+  window.mdEvidence = { passed: results.length, results };
+  document.querySelector('#result').textContent = JSON.stringify(window.mdEvidence, null, 2);
+} catch (error) { window.mdEvidence = { error: String(error) }; document.querySelector('#result').textContent = String(error); }
+</script>

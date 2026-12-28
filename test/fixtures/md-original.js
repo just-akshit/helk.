@@ -1,10 +1,10 @@
 // Markdown as a story (see txt.js, which hands it over): what its marks mean is set, the marks themselves are not.
 
-import { I, B, SUP, LNUM } from './faces.js';
-import { gatherNotes, noEnd, oldPages, said } from './gather.js';
-import { asPlay, fromRows } from './plays.js';
-import { fromReferences, lead } from './prose.js';
-import { nice, open, tidy, tongue } from './txt.js';
+import { I, B, SUP, LNUM } from '../../src/type/faces.js';
+import { gatherNotes, noEnd, oldPages, said } from '../../src/type/gather.js';
+import { asPlay, fromRows } from '../../src/type/plays.js';
+import { fromReferences, lead } from '../../src/type/prose.js';
+import { nice, open, tidy, tongue } from '../../src/type/txt.js';
 
 /** Told by its name, or by headings with # and something else only Markdown has. */
 export function isMarkdown(s, name = '') {

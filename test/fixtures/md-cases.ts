@@ -1,0 +1,20 @@
+/** Synthetic parser branch coverage; no external documents or user library. */
+export const mdCases: [string, string][] = [
+  ['empty', ''],
+  ['metadata and subtitle', '---\ntitle: Synthetic\nauthor: Example Author\nsubtitle: Sub\ndate: 2024-01-02\ntranslator:\n  - Person One\n  - Person Two\n---\n# Synthetic\n*Sub*\n\nBody.'],
+  ['inline marks and entities', '# Marks\n\n**bold** *italic* __strong__ word_under_score ~~removed~~ `code` \\*literal\\* &amp; &#65; &#x42; &eacute; &unknown; <https://example.invalid> <mailto:a@example.invalid> <br>next [link](https://example.invalid) ![image](x)'],
+  ['notes and inline notes', '# Notes\n\nText[^a] and [^missing] and ^[inline [nested] note].\n\n[^a]: First paragraph\n\n    Second paragraph'],
+  ['tables and HTML', '# Tables\n\n| A | B |\n| -- | -- |\n| escaped\\|pipe | |\n\n<table><tr><th>One</th><th>Two</th></tr><tr><td>x</td></tr></table>'],
+  ['fences and indentation', '# Code\n\n```js\n  **literal**\n\n    code\n```\n\n    indented\n      deeper\n\n~~~\nunterminated'],
+  ['quotes lists rules and hard breaks', '# Blocks\n\n> quoted\n> continuation\n\n- [x] done\n  - child\n1) numbered\n\n---\n\nfirst  \nsecond\\\nthird\n\nSetext\n======'],
+  ['Obsidian and Pandoc', '% Synthetic\n% Example Author\n% 2020\n\n[[page#anchor|Label]] ==mark== %%hidden%% ![[image]]\n\n> [!NOTE] Notice\n> body\n\n### Heading {#id}\n\ntext ^block-id\n\n[ref]: https://example.invalid'],
+  ['TOML front', '+++\ntitle = "Synthetic"\nauthors = ["Example"]\n+++\nBody'],
+  ['chapter and licensing ranks', '# Chapter One\n\nBody one.\n\n# Chapter Two\n\nBody two.\n\n## Inner\n### Deeper\n\nLast body.\n\n## License\nSynthetic rights statement.'],
+  ['numbered sections', '# Sections\n\n' + Array.from({ length: 12 }, (_, i) => '`' + (i + 1) + '.a`\n\nText ' + '`' + (i + 1) + '` here.').join('\n\n')],
+  ['counted verse', '# Verse\n\n' + Array.from({ length: 12 }, (_, i) => `${i + 1}\tSynthetic verse line.`).join('\n\n')],
+  ['dialogue', '# Dialogue\n\n' + Array.from({ length: 12 }, (_, i) => `**${i % 2 ? 'BETA' : 'ALPHA'}.** A synthetic speech.`).join('\n\n')],
+  ['Eulogikon verse', '---\neul_wid: synthetic\nformat: verse\n---\n# Synthetic\n## Opening\n### 1\n**ALPHA**\nSynthetic line\n*[crux: line]*\n### 2\nNext line\n## License\nSynthetic rights.'],
+  ['Eulogikon references', '---\neul_wid: synthetic\nformat: collection\n---\n# Synthetic\n' + Array.from({ length: 12 }, (_, i) => `### Ref ${i + 1}\n**ALPHA**\nSynthetic prose paragraph.`).join('\n')],
+  ['reference prose', '# Synthetic\n' + Array.from({ length: 15 }, (_, i) => `### Apol ${i + 1} a\nSynthetic prose paragraph.`).join('\n')],
+  ['Unicode and cleanup', '# Ελληνικά\n\nἌνθρωπος **λόγος** 中文 *日本語* café &ouml;\n\nTHE END'],
+];

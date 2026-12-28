@@ -8,7 +8,7 @@
 
 import { I, B, SC, SUP, LNUM, WIDE } from './faces.js';
 import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from './gather.js';
-import { isMarkdown, readMd } from './md.js';
+import { isMarkdown, readMd } from './md.ts';
 import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
 import { counted, fromReferences, isNotes } from './prose.js';
 export { decodeText, noText } from './letterset.js';
