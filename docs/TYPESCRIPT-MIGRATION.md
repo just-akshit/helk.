@@ -8,8 +8,10 @@ Scope: first-party `src/**/*.js`, migrated one production module at a time. Runt
 | `anim.ts` (`22e5610`) | Strict typecheck; 27 tests including three animation behavior tests; production build. | Theme transitions, damping and Settings interaction. | Exact emitted-runtime parity approved before this continuation. |
 | `type/grounds.ts` (`8488953`) | Strict typecheck; 28 tests; production build. Golden coordinates cover parchment rules and title frame. | Ardia temporary localhost tab: actual Pdf writer generated 31 operations, zero lost numbers; Settings opened/closed; no page errors. | Type-erased JS exactly matches original; independent checks approved. |
 
-| `type/hyphen.ts` | Strict typecheck; 30 tests; production build. Tests exercise odd/even pattern priority, side limits, cached results, language aliases and retry after read failure. | Ardia loaded actual English pattern asset: hyphenation [2,6], dictionary [3,6], pagination [3,4,6]; Add menu opened/closed, no page errors. | Independent runtime-parity and frontend gate review. |
+| `type/hyphen.ts` (`6867058`) | Strict typecheck; 30 tests; production build. Tests exercise odd/even pattern priority, side limits, cached results, language aliases and retry after read failure. | Ardia loaded actual English pattern asset: hyphenation [2,6], dictionary [3,6], pagination [3,4,6]; Add menu opened/closed, no page errors. | Independent runtime-parity and frontend gate review. |
 
-| `type/letters.ts` | Strict typecheck; 30 tests; production build; exact emitted-runtime parity. | Ardia checked long-s, case calming, quotes, typewriter replacements and character offsets, z→aa numbering boundary and Greek numerals; Settings opened/closed; no page errors. | READY TO MERGE. |
+| `type/letters.ts` (`eb135e8`) | Strict typecheck; 30 tests; production build; exact emitted-runtime parity. | Ardia checked long-s, case calming, quotes, typewriter replacements and character offsets, z→aa numbering boundary and Greek numerals; Settings opened/closed; no page errors. | READY TO MERGE. |
+
+| `type/greeknames.ts` | Strict typecheck; 30 tests; production build. | Ardia checked author/title lookup, Greek override, missing metadata, Roman chapter conversion, numeral callback and Greek chapter preservation; Add menu opened/closed; no page errors. | Independent runtime-parity review. |
 
 The build retains existing warnings for the PDF vendor URL and large chunks. Legacy root service worker, desktop CommonJS, scripts, and vendored code are outside this source migration.
