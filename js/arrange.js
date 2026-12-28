@@ -1,4 +1,5 @@
 // How the books stand: grouped (like a library) and ordered.
+import { enqueueOutbox } from './store.js';
 //
 //   group  'none'    one shelf
 //          'author'  sections by author's surname; authors with a single book share their letter's section
@@ -151,14 +152,6 @@ export function saveShelves(list, opts = {}) {
     const prev = new Map(loadShelves().map((s) => [s.id, s]));
     const nextIds = new Set(list.map((s) => s.id));
     const now = Date.now();
-    for (let i = 0; i < list.length; i++) {
-      const s = list[i];
-      const old = prev.get(s.id);
-      if (!old || old.name !== s.name || old.order !== s.order || old.style !== s.style) {
-        s.updatedAt = now;
-        changes.push({ kind: 'shelf', id: s.id, payload: { id: s.id, name: s.name, order: s.order ?? i, style: s.style }, deleted: false, updatedAt: now });
-      }
-    }
     let tombstones = {};
     try {
       tombstones = JSON.parse(localStorage.getItem(SHELF_TOMBSTONES_KEY) || '{}') || {};
@@ -166,6 +159,18 @@ export function saveShelves(list, opts = {}) {
       tombstones = {};
     }
     let tombChanged = false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const old = prev.get(s.id);
+      if (!old || old.name !== s.name || old.order !== s.order || old.style !== s.style) {
+        s.updatedAt = now;
+        changes.push({ kind: 'shelf', id: s.id, payload: { id: s.id, name: s.name, order: s.order ?? i, style: s.style }, deleted: false, updatedAt: now });
+      }
+      if (tombstones[s.id]) {
+        delete tombstones[s.id];
+        tombChanged = true;
+      }
+    }
     for (const [id] of prev) {
       if (!nextIds.has(id)) {
         tombstones[id] = { updatedAt: now };
@@ -187,8 +192,7 @@ export function saveShelves(list, opts = {}) {
     /* not remembered */
   }
   if (changes.length) {
-    import('./store.js')
-      .then((store) => Promise.all(changes.map((c) => store.enqueueOutbox(c))))
+    Promise.all(changes.map((c) => enqueueOutbox(c)))
       .then(() => {
         if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
       })
