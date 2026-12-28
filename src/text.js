@@ -6,7 +6,7 @@
 
 import { realPage } from './leaves.ts';
 import { Util } from '../vendor/pdfjs/pdf.min.mjs';
-import * as notes from './textstore.js';
+import * as notes from './textstore.ts';
 
 // ------------------------------------------------------------------ the way words are compared
 const LIKE = { ς: 'σ', v: 'u', j: 'i', ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ı: 'i', ى: 'ي', ی: 'ي', ک: 'ك', ة: 'ه', ۀ: 'ه', ہ: 'ه' };

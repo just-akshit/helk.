@@ -4,10 +4,20 @@
 
 const NAME = 'folio-text';
 const VERSION = 2; // (of the way a page is read: text kept by another is read anew)
-let dbp = null;
+interface TextRecord {
+  id: string;
+  v: number;
+  pages: string[];
+}
+interface ThumbRecord {
+  key: string;
+  blob: Blob;
+}
 
-function open() {
-  return (dbp ||= new Promise((resolve, reject) => {
+let dbp: Promise<IDBDatabase> | null = null;
+
+function open(): Promise<IDBDatabase> {
+  return (dbp ||= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(NAME, 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore('text', { keyPath: 'id' });
@@ -17,47 +27,47 @@ function open() {
     req.onerror = req.onblocked = () => reject(req.error || new Error('blocked'));
   }));
 }
-const done = (req) =>
-  new Promise((resolve, reject) => {
+const done = <T>(req: IDBRequest<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-const store = async (name, mode) => (await open()).transaction(name, mode).objectStore(name);
-const of = (book) => IDBKeyRange.bound(`${book}|`, `${book}|\uffff`);
+const store = async (name: 'text' | 'thumbs', mode: IDBTransactionMode) => (await open()).transaction(name, mode).objectStore(name);
+const of = (book: string) => IDBKeyRange.bound(`${book}|`, `${book}|\uffff`);
 
 /** Every page's text, or null. */
-export async function getText(id) {
+export async function getText(id: string): Promise<string[] | null> {
   try {
-    const r = await done((await store('text', 'readonly')).get(id));
+    const r = await done<TextRecord | undefined>((await store('text', 'readonly')).get(id));
     return r && r.v === VERSION ? r.pages : null;
   } catch {
     return null;
   }
 }
 
-export async function putText(id, pages) {
+export async function putText(id: string, pages: string[]): Promise<void> {
   try {
     await done((await store('text', 'readwrite')).put({ id, v: VERSION, pages }));
   } catch {}
 }
 
 /** The small pictures there are of a book's pages: Map(page → Blob). */
-export async function getThumbs(id) {
+export async function getThumbs(id: string): Promise<Map<number, Blob>> {
   try {
-    const all = await done((await store('thumbs', 'readonly')).getAll(of(id)));
+    const all = await done<ThumbRecord[]>((await store('thumbs', 'readonly')).getAll(of(id)));
     return new Map(all.map((r) => [+r.key.split('|')[1], r.blob]));
   } catch {
     return new Map();
   }
 }
 
-export async function putThumb(id, n, blob) {
+export async function putThumb(id: string, n: number, blob: Blob): Promise<void> {
   try {
     await done((await store('thumbs', 'readwrite')).put({ key: `${id}|${n}`, blob }));
   } catch {}
 }
 
-export async function drop(id) {
+export async function drop(id: string): Promise<void> {
   try {
     await done((await store('text', 'readwrite')).delete(id));
     await done((await store('thumbs', 'readwrite')).delete(of(id)));

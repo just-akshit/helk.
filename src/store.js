@@ -11,7 +11,7 @@
 //   outbox { seq (auto), kind, id, payload, deleted, updatedAt } — local queue for Phase 3 Go sync
 
 import { drop } from './pagestore.js';
-import { drop as dropText } from './textstore.js';
+import { drop as dropText } from './textstore.ts';
 
 const DB_NAME = 'folio-library';
 const DB_VERSION = 2;
