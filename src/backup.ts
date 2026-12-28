@@ -228,13 +228,13 @@ async function madeOf(made: MadeRef | undefined, parts: Map<string, Blob>) {
 }
 
 async function join(mine: BookMeta, was: BookMeta, marks: Map<number, unknown>, theirs: { pdf?: Blob; map?: Blob }): Promise<boolean> {
-  if (mine.text && was.text && !setAlike(mine, was)) {
+  if (mine.text && was.text && !setAlike(mine as unknown as Parameters<typeof setAlike>[0], was as unknown as Parameters<typeof setAlike>[1])) {
     // the same text, set in another way: its places and marks are where the words are here
     const own = (await store.getMade(mine.id)) as KeptMade | null;
     if (!own || !own.map || !theirs.pdf || !theirs.map) return false;
     const doc = (await openPdf(await own.blob!.arrayBuffer())) as PdfDocLike;
     try {
-      const gone = (await carry({ meta: was, marks, blob: theirs.pdf, map: readMap(await theirs.map.text()) }, { doc, map: own.map, rtl: !!mine.rtl, pages: mine.pages })) as unknown as CarryResult;
+      const gone = (await carry({ meta: was as unknown as Parameters<typeof carry>[0]['meta'], marks: marks as Parameters<typeof carry>[0]['marks'], blob: theirs.pdf, map: readMap(await theirs.map.text()) }, { doc: doc as Parameters<typeof carry>[1]['doc'], map: own.map as Parameters<typeof carry>[1]['map'], rtl: !!mine.rtl, pages: mine.pages ?? 0 })) as unknown as CarryResult;
       marks = gone.marks || new Map();
       was = { ...was, spread: gone.spread ?? mine.spread, bookmarks: gone.bookmarks, flagNames: gone.flagNames };
     } finally {

@@ -114,8 +114,8 @@ const TOOL_KIND_MAP = TOOL_KIND as Record<string, string | undefined>;
 const DEFAULT_MARKER_COLOR: RgbColor = MARKER_COLORS[0].rgb;
 const READ_PAGE = readPage as (doc: MarkSide['doc'], n: number, aspect: number) => Promise<ReadPageData>;
 const BOXES = boxes as (t: ReadPageData, a: number, b: number) => LineBox[];
-const ALONG_LINE = alongLine as (t: ReadPageData, box: LineBox, tool: string) => MarkStroke;
-const MARK_HIGH = markHigh as (line: PageTextLine) => number;
+const ALONG_LINE = alongLine as unknown as (t: ReadPageData, box: LineBox, tool: string) => MarkStroke;
+const MARK_HIGH = markHigh as unknown as (line: PageTextLine) => number;
 
 const LETTER = /[\p{L}\p{N}]/u;
 export const followsWords = (s: MarkStroke): boolean => (TOOL_KIND_MAP[s.tool] || 'marker') === 'marker' && s.t != null;

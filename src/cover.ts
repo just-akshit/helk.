@@ -296,7 +296,7 @@ async function differs(canvas: HTMLCanvasElement, own: LabColor, paper: boolean,
     for (const n of new Set(some.length ? some : N > 1 ? [N] : [])) {
       const page = await doc.getPage(n);
       const { width, height } = page.getViewport({ scale: 1 });
-      const c = await renderPageToCanvas(doc, n, 240, Math.max(8, Math.round((240 * height) / width))) as HTMLCanvasElement;
+      const c = await renderPageToCanvas(doc as unknown as Parameters<typeof renderPageToCanvas>[0], n, 240, Math.max(8, Math.round((240 * height) / width))) as HTMLCanvasElement;
       const g = groundOf(c);
       c.width = c.height = 1;
       const d = apart(own, g);

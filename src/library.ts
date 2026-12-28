@@ -154,10 +154,10 @@ export interface ExportResult {
 }
 
 const PDF_NAMES = pdfNames as (doc: PdfDocument) => Promise<unknown>;
-const CHOOSE_LOOK = chooseLook as (id: string, title: string, analysis: CoverAnalysis) => BookLook;
-const JUDGE_COVER = judgeCover as (canvas: HTMLCanvasElement, doc: PdfDocument) => Promise<CoverAnalysis>;
-const ANALYSE_COVER = analyseCover as (canvas: HTMLCanvasElement) => CoverAnalysis;
-const COVER_CUT = coverCut as (doc: PdfDocument) => Promise<number | undefined>;
+const CHOOSE_LOOK = chooseLook as unknown as (id: string, title: string, analysis: CoverAnalysis) => BookLook;
+const JUDGE_COVER = judgeCover as unknown as (canvas: HTMLCanvasElement, doc: PdfDocument) => Promise<CoverAnalysis>;
+const ANALYSE_COVER = analyseCover as unknown as (canvas: HTMLCanvasElement) => CoverAnalysis;
+const COVER_CUT = coverCut as unknown as (doc: PdfDocument) => Promise<number | undefined>;
 const BOOK_DIMS = bookDims as (pages: number, aspect: number) => { Wp: number; Hp: number };
 const STROKE_LOOK = strokeLook as (stroke: MarkStroke) => StrokeLookInfo;
 const STROKE_POLYGONS = strokePolygons as (stroke: MarkStroke, W: number, H: number) => number[][];

@@ -71,6 +71,7 @@ export interface PageSamples {
 
 export interface RenderJobInput<T = unknown> {
   key: string;
+  page?: number;
   priority: number;
   ahead?: boolean;
   thumb?: boolean;

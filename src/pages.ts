@@ -161,7 +161,7 @@ export class Pages {
     this.sampleScanTone(canvas, n);
     if (this.meta.inner != null || !this.innerSamples || n < Math.min(9, this.d.pages / 8) || this.innerSamples.some(([p]) => p === n)) return;
     try {
-      this.innerSamples.push([n, 'inner' in canvas ? (canvas.inner as number) : (innerMargin(canvas, onRight(this.d.from, n)) as number)]);
+      this.innerSamples.push([n, 'inner' in canvas ? (canvas.inner as number) : (innerMargin(canvas as HTMLCanvasElement, onRight(this.d.from, n)) as number)]);
     } catch {
       return;
     }
@@ -180,13 +180,13 @@ export class Pages {
   sampleScanTone(canvas: PageImage, n: number): void {
     if ((this.meta.pageTone && (this.meta.toneV ?? 0) >= TONE_V) || n < Math.min(9, this.d.pages / 8) || !this.scanSamples || this.scanSamples.length >= 3) return;
     try {
-      const t = 'tone' in canvas ? (canvas.tone as number[] | null | undefined) : marginTone(canvas);
+      const t = 'tone' in canvas ? (canvas.tone as number[] | null | undefined) : marginTone(canvas as HTMLCanvasElement);
       if (t) this.scanSamples.push(t);
     } catch {
       return;
     }
     if (this.scanSamples.length < 3) return;
-    this.meta.pageTone = toneOf(this.scanSamples) ?? undefined;
+    this.meta.pageTone = toneOf(this.scanSamples as unknown as readonly (readonly [number, number, number])[]) ?? undefined;
     this.meta.toneV = TONE_V;
     store.putBook(this.meta).catch(() => {});
     this.applyPaper();
@@ -344,7 +344,7 @@ export class Pages {
         const keep = height <= this.texH && this.kept;
         const canvas: PageImage =
           (painter && (await painter.page({ n, W, H: height, ...how, sample: this.sampling(n), right: onRight(this.d.from, n), thumb: this.thumbSize(n), heavy: keep ? HEAVY : 0 }))) ||
-          ((await renderPageToCanvas(this.docs[lane] || this.doc, n, W, height, how as { press?: null })) as PageCanvas);
+          ((await renderPageToCanvas((this.docs[lane] || this.doc) as unknown as Parameters<typeof renderPageToCanvas>[0], n, W, height, how as { press?: null })) as PageCanvas);
         if (this.visit !== visit) throw new Error('stale');
         if (canvas.typed && press !== this.press) throw new Error('stale'); // (on another paper by now: asked for again)
         const took = canvas.took || performance.now() - t;
@@ -436,7 +436,7 @@ export class Pages {
     const l = 2 * s + this.d.from - 1;
     const r = l + 1;
     // the place you are at comes first: what was meant for later, or for pages already leafed past, can go
-    renderQueue.cancelWhere((j: { ahead?: boolean; page: number }) => j.ahead || j.page < l - 4 || j.page > r + 4);
+    renderQueue.cancelWhere((j: { ahead?: boolean; page?: number }) => !!j.ahead || (j.page ?? 0) < l - 4 || (j.page ?? 0) > r + 4);
     clearTimeout(this._ahead);
     this._ahead = setTimeout(() => this.readAhead(), 1800);
     this.ageAhead();
