@@ -12,6 +12,8 @@ Scope: first-party `src/**/*.js`, migrated one production module at a time. Runt
 
 | `type/letters.ts` (`eb135e8`) | Strict typecheck; 30 tests; production build; exact emitted-runtime parity. | Ardia checked long-s, case calming, quotes, typewriter replacements and character offsets, z→aa numbering boundary and Greek numerals; Settings opened/closed; no page errors. | READY TO MERGE. |
 
-| `type/greeknames.ts` | Strict typecheck; 30 tests; production build. | Ardia checked author/title lookup, Greek override, missing metadata, Roman chapter conversion, numeral callback and Greek chapter preservation; Add menu opened/closed; no page errors. | Independent runtime-parity review. |
+| `type/greeknames.ts` (`5dd061a`) | Strict typecheck; 30 tests; production build. | Ardia checked author/title lookup, Greek override, missing metadata, Roman chapter conversion, numeral callback and Greek chapter preservation; Add menu opened/closed; no page errors. | Independent runtime-parity review. |
+
+| `type/era.ts` | Strict typecheck; 32 tests; production build. Two tests cover year boundaries/cache, excluded script, isolated dates, dated notes and Gutenberg fallback. | Ardia exercised actual readTxt parser → era classification for early text, cached result after year mutation and modern dated text; Settings opened/closed; no page errors. | READY TO MERGE; exact runtime parity. |
 
 The build retains existing warnings for the PDF vendor URL and large chunks. Legacy root service worker, desktop CommonJS, scripts, and vendored code are outside this source migration.

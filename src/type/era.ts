@@ -1,11 +1,11 @@
 // How old a text is, told by the text itself (what a file says is mostly when the file was made): the last years it speaks of, and words it
 // spells as nobody has since. 'early' (before about 1820), 'old' (until about 1930), 'new', or '' if nothing tells.
-const EARLY = {
+const EARLY: Record<string, RegExp | undefined> = {
   en: /\b(?:thou|thee|hath|doth|[’']tis|publick|musick|chuse|cloaths|compleat|shew(?:n|ed)?|untill)\b/g,
   de: /\b(?:seyn|sey|bey|seye?n|frey\p{Ll}*|zwey|itzt|dieß|seynd|vnd)\b/gu,
   fr: /\b(?:avoit|avoient|(?<!\p{L})étoit|(?<!\p{L})étoient|faisoit|pouvoit|seroit|auroit|disoit|vouloit|enfans|sçavoir|tems|foible)\b/gu,
 };
-const OLD = {
+const OLD: Record<string, RegExp | undefined> = {
   en: /\b(?:to-day|to-morrow|to-night|connexion|waggons?|gaol|any one|every one|some one|upon)\b/g,
   de: /(?<!\p{L})(?:Thal\p{Ll}*|Theil\p{Ll}*|Thür\p{Ll}*|Thier\p{Ll}*|Thor\p{Ll}{0,2}|thun|thut|thaten?|Muth\p{Ll}*|Noth\p{Ll}*|roth\p{Ll}*|Werth\p{Ll}*|werth|giebt|todt\p{Ll}*|Capitel|\p{Lu}\p{Ll}+niß)(?!\p{L})/gu,
   fr: /(?<!\p{L})(?:poëtes?|poëmes?|très-\p{Ll}+|long-temps|siéges?|colléges?|piéges?|complétement|grand[’']\p{Ll}+)(?!\p{L})/gu,
@@ -19,18 +19,35 @@ const OLD = {
 };
 OLD.nb = OLD.no = OLD.nn = OLD.da;
 // (how often in ten thousand words it must be so: “upon” is not gone altogether)
-const ENOUGH = { en: 14, de: 8, fr: 3, es: 25, it: 12, pt: 20, nl: 25, sv: 40, da: 40, nb: 40, no: 40, nn: 40, ru: 100 };
+const ENOUGH: Record<string, number> = { en: 14, de: 8, fr: 3, es: 25, it: 12, pt: 20, nl: 25, sv: 40, da: 40, nb: 40, no: 40, nn: 40, ru: 100 };
 
-export function eraOf(story) {
+export type TextEra = 'early' | 'old' | 'new' | '';
+
+export interface EraBlock {
+  k: string;
+  runs?: { t?: string }[];
+}
+
+export interface EraStory {
+  era?: TextEra;
+  blocks?: EraBlock[];
+  notes: Map<string, EraBlock[]>;
+  han?: boolean;
+  lang?: string;
+  year: number | '';
+  gutenberg?: boolean;
+}
+
+export function eraOf(story: EraStory): TextEra {
   if (story.era !== undefined) return story.era;
   return (story.era = tell(story));
 }
 
-function tell(story) {
+function tell(story: EraStory): TextEra {
   if (!story.blocks || story.han || /^(?:he|yi|ar|fa|ur|ko|ja|zh)\b/.test(story.lang || '')) return '';
-  const said = (x) => (x.runs || []).map((r) => r.t || '').join('');
-  const years = [];
-  const note = (t) => {
+  const said = (x: EraBlock): string => (x.runs || []).map((r) => r.t || '').join('');
+  const years: number[] = [];
+  const note = (t: string): void => {
     for (const m of t.matchAll(/(?<![\d.,:/-])(1[5-9]\d\d|20[0-2]\d)(?![\d%]|[.,]\d)/g)) years.push(+m[1]);
   };
   const all = story.blocks.filter((b) => b.k === 'p' || b.k === 'h');
@@ -42,13 +59,14 @@ function tell(story) {
   for (let i = 0; i < all.length && text.length < 600000; i += step) text += ' ' + said(all[i]);
   const words = text.length / 6 + 1;
   const lang = (story.lang || '').slice(0, 2);
-  const often = (re) => (re ? ((text.match(re) || []).length * 10000) / words : 0);
+  const often = (re: RegExp | undefined): number => (re ? ((text.match(re) || []).length * 10000) / words : 0);
   years.sort((a, b) => a - b);
   // (one or two may be the editor's, or no years at all)
   const last = years.length >= 6 ? years[years.length - 1 - Math.max(1, Math.floor(years.length * 0.03))] : 0;
   // (in a book from Project Gutenberg, 1950 is more likely a number of feet: only if there are many)
   if (last >= 1940 && (!story.gutenberg || years.filter((y) => y >= 1940).length > 0.12 * years.length)) return 'new';
-  const own = story.year >= 1450 && story.year < 1935 ? story.year : 0;
+  // The empty metadata year is compared numerically by the original JS operators.
+  const own = (story.year as number) >= 1450 && (story.year as number) < 1935 ? story.year as number : 0;
   if (words > 300 && often(EARLY[lang]) > 9 && !(own >= 1830) && last < 1830) return 'early';
   if (own) return own < 1820 ? 'early' : 'old';
   if (last) return last < 1820 && last > 1600 && story.gutenberg ? 'early' : last < 1935 || story.gutenberg ? 'old' : 'new';
