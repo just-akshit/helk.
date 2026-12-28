@@ -6,7 +6,7 @@ import { openPdf, renderPageToCanvas } from './pdfdoc.js';
 import * as store from './store.js';
 import { abandon, keepChoice, newChoice, typeset, writtenIn } from './textbook.js';
 import { CURIOS, START, STEPS, STYLES, TYPES, lookFor } from './type/styles.js';
-import { $, choose, esc, fill, slider } from '../src/ui-common.ts';
+import { $, choose, esc, fill, slider } from './ui-common.ts';
 import { FACE_TILES, SKIN_TILES, tile } from './ui-pictures.js';
 
 const NAMES = {

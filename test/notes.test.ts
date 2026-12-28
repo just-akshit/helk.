@@ -7,7 +7,7 @@ import {
   exportNotesMarkdown,
   tombstoneNote,
   updateNote,
-} from './notes.ts';
+} from '../src/notes.ts';
 
 test('createNote, updateNote, tombstoneNote, and activeNotes ordering', () => {
   const n2 = createNote({ bookId: 'b1', page: 10, anchor: { kind: 'text', quote: 'Later' }, body: '  hello  ' }, 200);
