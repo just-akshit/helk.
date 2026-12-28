@@ -5,35 +5,77 @@
 import * as THREE from 'three';
 import { themePalette } from './textures.js';
 
+export interface WallDef {
+  readonly key: string;
+  readonly label: string;
+  readonly bg: string | null;
+  readonly fg?: string;
+}
+
+interface ColorValue {
+  r: number;
+  g: number;
+  b: number;
+  set(value: string | number): this;
+  set(r: number, g: number, b: number): this;
+  copy(c: ColorValue): this;
+  clone(): ColorValue;
+  lerp(c: ColorValue, alpha: number): this;
+  multiply(c: ColorValue): this;
+  convertLinearToSRGB(): this;
+  getHexString(): string;
+}
+
+interface PaletteUniforms {
+  readonly paint: { readonly value: { set(r: number, g: number, b: number): void } };
+  readonly under: { readonly value: { set(r: number, g: number, b: number): void } };
+  readonly black: { value: number };
+}
+
+const ColorCtor = THREE.Color as unknown as new (hex?: string) => ColorValue;
+const THEME_PALETTE = themePalette as unknown as (look: unknown) => { readonly bg: string; readonly fg: string };
+
 /** What a wall can be painted: plaster, black, or the colour of the book you are at (its cloth, deepened). */
-export const WALLS = [
+export const WALLS: readonly WallDef[] = [
   { key: 'light', label: 'Plaster', bg: '#e6e3db', fg: '#1a1917' },
   { key: 'dark', label: 'Black', bg: '#000000', fg: '#f4f4f0' },
   { key: 'color', label: 'The colour of the book', bg: null },
 ];
-const wall = (key) => WALLS.find((w) => w.key === key && w.bg) || WALLS[0];
-const CREAM = new THREE.Color('#f3e8d3');
-const hex = (c) => '#' + c.getHexString();
+const wall = (key: string): WallDef => WALLS.find((w) => w.key === key && w.bg) || WALLS[0];
+const CREAM = new ColorCtor('#f3e8d3');
+const hex = (c: ColorValue): string => '#' + c.getHexString();
 
 export class Palette {
+  paint: ColorValue;
+  bg: ColorValue;
+  ink: ColorValue;
+  fg: ColorValue;
+  toPaint: ColorValue;
+  toInk: ColorValue;
+  shown: string;
+  at: number;
+  theme?: string;
+  night?: boolean;
+  private _t: ColorValue;
+
   constructor() {
-    this.paint = new THREE.Color(WALLS[0].bg); // what the ground and the walls are painted
+    this.paint = new ColorCtor(WALLS[0].bg ?? '#e6e3db'); // what the ground and the walls are painted
     this.bg = this.paint.clone(); // … as it looks in the light there is: the page's background
-    this.ink = new THREE.Color(WALLS[0].fg);
+    this.ink = new ColorCtor(WALLS[0].fg ?? '#1a1917');
     this.fg = this.ink.clone();
     this.toPaint = this.paint.clone();
     this.toInk = this.ink.clone();
     this.shown = '';
     this.at = 1;
-    this._t = new THREE.Color();
+    this._t = new ColorCtor();
   }
 
   /** A theme, or the colours of a book ('color'). */
-  set(theme, look, now = false) {
+  set(theme: string, look?: unknown, now = false): void {
     this.theme = theme;
-    const T = theme === 'color' && look ? themePalette(look) : wall(theme);
-    this.toPaint.set(T.bg);
-    this.toInk.set(T.fg);
+    const T = theme === 'color' && look ? THEME_PALETTE(look) : wall(theme);
+    this.toPaint.set(T.bg ?? '#e6e3db');
+    this.toInk.set(T.fg ?? '#1a1917');
     if (now) {
       this.paint.copy(this.toPaint);
       this.fg.copy(this.toInk);
@@ -42,7 +84,7 @@ export class Palette {
   }
 
   /** For a ground laid over the page (stage.js, the table): its paint, and the page's background as the screen has it. */
-  under(u) {
+  under(u: PaletteUniforms): void {
     const { paint, bg } = this;
     u.paint.value.set(paint.r, paint.g, paint.b);
     this._t.copy(bg).convertLinearToSRGB();
@@ -51,9 +93,9 @@ export class Palette {
   }
 
   /** Ease toward the theme and the evening (Lighting.evening: what's left of the light). True while it moves. */
-  update(dt, evening) {
+  update(dt: number, evening: ColorValue): boolean {
     const k = 1 - Math.exp(-dt * 7);
-    const near = (a, b) => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 0.0015;
+    const near = (a: ColorValue, b: ColorValue): boolean => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 0.0015;
     if (near(this.paint, this.toPaint)) this.paint.copy(this.toPaint);
     else this.paint.lerp(this.toPaint, k);
     this.bg.copy(this.paint).multiply(evening);
@@ -75,7 +117,7 @@ export class Palette {
     if (this.night) body.dataset.night = '';
     else delete body.dataset.night;
     this.bg.set(bg); // (exactly as the page shows it)
-    const meta = document.querySelector('meta[name="theme-color"]');
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) meta.content = bg;
     return true;
   }
