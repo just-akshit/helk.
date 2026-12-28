@@ -14,7 +14,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 }
 
 export async function checkTextstore(): Promise<string[]> {
-  check(location.pathname.endsWith('/test/textstore.browser.html') && !('folio' in window), 'Use the dedicated cache test document, never the app page');
+  check(location.pathname === '/test/textstore.browser.html' && !('folio' in window), 'Use the dedicated cache test document, never the app page');
   const id = `helk-textcache-test-${crypto.randomUUID()}`;
   const neighbor = `${id}-neighbor`;
   const results: string[] = [];
