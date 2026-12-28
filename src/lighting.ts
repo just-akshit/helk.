@@ -17,7 +17,7 @@ import { DAY, roomLight } from './roomlight.ts';
 import { roomUniforms } from './room.ts';
 import { Beams } from './beams.ts';
 import type { BeamLight } from './beams.ts';
-import { lightUniforms } from './bookmats.js';
+import { lightUniforms } from './bookmats.ts';
 
 export type LightRange = readonly [number, number, number];
 

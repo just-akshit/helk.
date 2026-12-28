@@ -5,7 +5,7 @@ import { loadShelves, saveShelves, sectionsOf } from './arrange.ts';
 import { fromOf, pageOf, readTo } from './leaves.ts';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.ts';
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.ts';
-import { SPINES } from './stamping.js';
+import { SPINES } from './stamping.ts';
 import * as store from './store.js';
 import { CLOTHS, CLOTH_NAMES } from './textures.ts';
 import { flagsOf } from './markers.ts';

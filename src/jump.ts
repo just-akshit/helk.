@@ -6,11 +6,12 @@
 // leaves slide past each other as they must to stay as far apart as they are thick: so it is always exactly the leaves
 // it holds, it opens at the spine as a real one does, and nothing jumps as it leaves or lands.
 
+import type * as THREE from 'three';
 import { NARC, STATIONS, layer, layerOf } from './block.ts';
 import type { BlockLayer } from './block.ts';
-import { LV, NN, NR } from './airleaf.js';
+import { LV, NN, NR } from './airleaf.ts';
 import { clearLight } from './lightfield.js';
-import { Piece } from './openbook.js';
+import { Piece } from './openbook.ts';
 import { clamp, easeInOutSine, lerp, smoothstep } from './anim.ts';
 
 const NC = NARC + 1;
@@ -74,7 +75,7 @@ export class Jump {
   e = 0;
 
   /** `edge`: the page edges' material. */
-  constructor(edge: unknown) {
+  constructor(edge: THREE.Material) {
     const all = (n: number): number[] => Array.from({ length: n + 1 }, (_, i) => i);
     const face = { a: Q, b: NARC, ra: all(Q), rb: all(NARC) };
     this.edges = new Piece([face, face, { a: Q, b: FORE, ra: all(Q), rb: all(FORE) }].map((g) => ({ ...g })), edge, { extra: { aEdge: 4 } }) as unknown as JumpPiece;

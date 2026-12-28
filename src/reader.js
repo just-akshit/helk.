@@ -1,13 +1,13 @@
 // The open book: how it opens and closes, its frame-by-frame life, flags, paper, tools and the bar. Turning leaves,
 // gestures, the fit on screen and the pages' images are in modules of their own, joined on at the end.
 import * as THREE from 'three';
-import { OpenBook } from './openbook.js';
+import { OpenBook } from './openbook.ts';
 import { Leaf } from './leaf.ts';
-import { LV, NR } from './airleaf.js';
+import { LV, NR } from './airleaf.ts';
 import { NARC, STATIONS } from './block.ts';
 import { BookLight } from './booklight.ts';
 import { seedOf } from './years.js';
-import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.js';
+import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.ts';
 import { bindingKind, bindingMaps } from './binding.ts';
 import { firstInside, leavesOf, moved, onRight, pageOf, pagesAt, spreadOf, startOf } from './leaves.ts';
 import { FLAG, flagsOf, makeFlagMesh, flagMatrix, flagScreenBox, pickBox } from './markers.ts';

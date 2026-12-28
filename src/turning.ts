@@ -6,7 +6,7 @@ import type * as THREE from 'three';
 import { clamp, easeInOutSine, lerp, smoothDamp, smoothstep } from './anim.ts';
 import { bendLeaf, uncurled, type CurlState } from './bend.ts';
 import { BlockShape, NARC, NLAY, layer, layerOf, type BlockLayer } from './block.ts';
-import { NN } from './airleaf.js';
+import { NN } from './airleaf.ts';
 import { Jump, jumpTime } from './jump.ts';
 import { Leaf } from './leaf.ts';
 

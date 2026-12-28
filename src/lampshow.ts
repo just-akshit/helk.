@@ -6,7 +6,7 @@
 // (lights.ts), blue at its foot, with a soft glow round it; when it goes out the wick glows on a moment and smokes.
 
 import * as THREE from 'three';
-import { COMMON } from './bookmats.js';
+import { COMMON } from './bookmats.ts';
 import { DAY, roomLight } from './roomlight.ts';
 import { CANDLE, kelvinColor } from './lights.ts';
 import type { Candle, Flame, Light, LightId, OilLamp } from './lights.ts';

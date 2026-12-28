@@ -4,7 +4,7 @@
 // glass here (room.js), and it throws a soft shadow on the page.
 
 import * as THREE from 'three';
-import { COMMON } from './bookmats.js';
+import { COMMON } from './bookmats.ts';
 import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { roomLight } from './roomlight.ts';
 

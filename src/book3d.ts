@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 import { clamp } from './anim.ts';
 import { bindingKind, makeSkin, setBindingArt, setBindingKind, type LookWithMaterial } from './binding.ts';
-import { PAGE_EDGE } from './bookmats.js';
+import { PAGE_EDGE } from './bookmats.ts';
 import { leavesOf } from './leaves.ts';
 import { knocked } from './years.js';
 import { makeGates, type GateUniforms } from './roomlight.ts';

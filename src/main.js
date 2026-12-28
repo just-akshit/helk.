@@ -9,7 +9,7 @@ import { Palette, WALLS } from './palette.ts';
 import { Stage } from './stage.js';
 import { LampShow } from './lampshow.ts';
 import { Titles } from './titles.ts';
-import { edgesPicture } from './bookmats.js';
+import { edgesPicture } from './bookmats.ts';
 import { loadBindings, setDefaultBinding } from './binding.ts';
 import { restyleBookMaterials } from './book3d.ts';
 import { UI } from './ui.ts';

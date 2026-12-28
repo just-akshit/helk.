@@ -2,8 +2,8 @@
 // is its paper). The reader keeps a few and hands them out to whichever leaves can be seen.
 
 import type * as THREE from 'three';
-import { LeafMesh } from './airleaf.js';
-import { blankWhite, clearInk, leafUniforms, makePageMaterials } from './bookmats.js';
+import { LeafMesh } from './airleaf.ts';
+import { blankWhite, clearInk, leafUniforms, makePageMaterials } from './bookmats.ts';
 import { BEND_FULL, CLEAN } from './years.js';
 
 // Whatever covers other things is drawn before them: leaves in the air, then the pages, then the block and the boards

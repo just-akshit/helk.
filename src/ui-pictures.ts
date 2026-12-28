@@ -4,7 +4,8 @@
 
 import { bindingKind } from './binding.ts';
 import { bookDims } from './book3d.ts';
-import { coverArt, spineArt } from './stamping.js';
+import { coverArt, spineArt } from './stamping.ts';
+import type { StampingLook } from './stamping.ts';
 import * as store from './store.js';
 import type { BookMeta } from './types.ts';
 
@@ -174,13 +175,13 @@ export async function coverPic(app: PicturesApp, meta: BookMeta, look: BookLook,
       return c;
     }
   }
-  return bound(coverArt(meta, look, d.Wc, d.Hc, 1, 26) as unknown as StampTexture, look, h, d.Wc, d.Hc);
+  return bound(coverArt(meta, look as unknown as StampingLook, d.Wc, d.Hc, 1, 26) as unknown as StampTexture, look, h, d.Wc, d.Hc);
 }
 
 /** Its spine. */
 export async function spinePic(app: PicturesApp, meta: BookMeta, look: BookLook, h: number): Promise<HTMLCanvasElement> {
   const d = dimsOf(app, meta);
-  return bound(spineArt(meta, look, d.arc, d.Hc, d.T + 0.35, 1, 26) as unknown as StampTexture, look, h, d.arc, d.Hc);
+  return bound(spineArt(meta, look as unknown as StampingLook, d.arc, d.Hc, d.T + 0.35, 1, 26) as unknown as StampTexture, look, h, d.arc, d.Hc);
 }
 
 /** How thick and how tall a book is, in the pixels of a list's row. */

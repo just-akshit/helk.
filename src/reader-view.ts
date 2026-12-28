@@ -2,7 +2,7 @@
 // goes: the book stays the open book it is, you only look at one of its pages, on to the other, and with the leaf as it
 // turns. Closer than that (zoomed in), a page you turn to is read from its top. Mixed into Reader (reader.js).
 import * as THREE from 'three';
-import { NR } from './airleaf.js';
+import { NR } from './airleaf.ts';
 import { clamp, lerp } from './anim.ts';
 import { NARC, STATIONS } from './block.ts';
 import { FLAG } from './markers.ts';

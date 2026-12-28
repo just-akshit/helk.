@@ -7,7 +7,7 @@
 // `cone` the roll is tight at the corner you hold and broad where the fold leaves by the fore-edge.
 
 import { NARC, NLAY, STATIONS } from './block.ts';
-import { LV, NR } from './airleaf.js';
+import { LV, NR } from './airleaf.ts';
 import { clamp, lerp } from './anim.ts';
 
 export interface CurlState {

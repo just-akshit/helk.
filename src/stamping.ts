@@ -9,17 +9,73 @@ import * as THREE from 'three';
 import { clamp, hash01 } from './anim.ts';
 import { luminance, hexToRgb, FONTS } from './textures.ts';
 
+type Point2D = [number, number];
+type RunMap = (u: number, v: number) => Point2D;
+type RunPattern = (x: CanvasRenderingContext2D, at: RunMap, n: number, w: number) => void;
+type DieDraw = (x: CanvasRenderingContext2D, r: number, fine: boolean) => void;
+type FaceKey = 'caps' | 'roman' | 'italic' | 'small';
+
+interface DieDef {
+  draw: DieDraw;
+  run: RunPattern;
+  unit: number;
+  lines: number[];
+}
+
+interface FaceDef {
+  font: (s: number) => string;
+  track: number;
+  up: number;
+}
+
+interface StampedColors {
+  cloth: string;
+  foil: string;
+  label?: string | null;
+}
+
+interface SpineRow {
+  text: string;
+  face: FaceKey;
+  size: number;
+  y: number;
+  dx?: number;
+}
+
+interface SpineTitle {
+  rows: SpineRow[];
+  long: number;
+}
+
+export interface StampingMeta {
+  title?: string;
+  author?: string;
+}
+
+export interface StampingLook {
+  cloth: string;
+  accent: string;
+  ink: string;
+  motif: string;
+  spineStyle?: string;
+}
+
+export interface SpineStyleOption {
+  key: string;
+  label: string;
+}
+
 const TAU = Math.PI * 2;
 const FOIL = '#f00';
 const BLIND = '#0f0';
 const LABEL = '#00f';
 
 // ------------------------------------------------------------------ the picture
-function sheet(w, h, res) {
+function sheet(w: number, h: number, res: number): CanvasRenderingContext2D {
   const c = document.createElement('canvas');
   c.width = Math.max(48, Math.round(w * res));
   c.height = Math.max(48, Math.round(h * res));
-  const x = c.getContext('2d', { willReadFrequently: true });
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   x.fillStyle = '#000';
   x.fillRect(0, 0, c.width, c.height);
   x.globalCompositeOperation = 'lighter';
@@ -27,13 +83,13 @@ function sheet(w, h, res) {
   x.lineJoin = 'round';
   return x;
 }
-const coat = (x, c) => {
+const coat = (x: CanvasRenderingContext2D, c: string): void => {
   x.fillStyle = c;
   x.strokeStyle = c;
 };
 
 /** The coats as the binding's artwork: its colours, and in the alpha how far the grain is pressed out. */
-function stamped(x, { cloth, foil, label }, aniso) {
+function stamped(x: CanvasRenderingContext2D, { cloth, foil, label }: StampedColors, aniso: number): THREE.DataTexture {
   const { width: W, height: H } = x.canvas;
   const from = x.getImageData(0, 0, W, H).data;
   const out = new Uint8Array(W * H * 4);
@@ -71,15 +127,15 @@ function stamped(x, { cloth, foil, label }, aniso) {
 
 // ------------------------------------------------------------------ the engraver's strokes
 /** A line whose width changes along it: pts [[x, y] …], width(t) at t 0 … 1. */
-function ribbon(x, pts, width) {
+function ribbon(x: CanvasRenderingContext2D, pts: Point2D[], widthFn: (t: number) => number): void {
   const n = pts.length - 1;
-  const L = [];
-  const R = [];
+  const L: Point2D[] = [];
+  const R: Point2D[] = [];
   for (let i = 0; i <= n; i++) {
     const a = pts[Math.max(0, i - 1)];
     const b = pts[Math.min(n, i + 1)];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const w = width(i / n) / 2;
+    const w = widthFn(i / n) / 2;
     const nx = (-(b[1] - a[1]) / l) * w;
     const ny = ((b[0] - a[0]) / l) * w;
     L.push([pts[i][0] + nx, pts[i][1] + ny]);
@@ -90,22 +146,22 @@ function ribbon(x, pts, width) {
   x.closePath();
   x.fill();
 }
-const circle = (x, r, w) => {
+const circle = (x: CanvasRenderingContext2D, r: number, w: number): void => {
   x.lineWidth = w;
   x.beginPath();
   x.arc(0, 0, r, 0, TAU);
   x.stroke();
 };
-const dot = (x, cx, cy, r) => {
+const dot = (x: CanvasRenderingContext2D, cx: number, cy: number, r: number): void => {
   x.beginPath();
   x.arc(cx, cy, r, 0, TAU);
   x.fill();
 };
-const beads = (x, n, r, s, a0 = 0) => {
+const beads = (x: CanvasRenderingContext2D, n: number, r: number, s: number, a0 = 0): void => {
   for (let i = 0; i < n; i++) dot(x, r * Math.cos(a0 + (i / n) * TAU), r * Math.sin(a0 + (i / n) * TAU), s);
 };
 /** A petal's outline from r0 to r1 at the angle a, w wide at its widest. */
-function petal(x, a, r0, r1, w) {
+function petal(x: CanvasRenderingContext2D, a: number, r0: number, r1: number, w: number): void {
   const L = r1 - r0;
   x.save();
   x.rotate(a);
@@ -127,12 +183,12 @@ function petal(x, a, r0, r1, w) {
 }
 
 // a pattern that runs: (u, v) along it and up it, both in its own height, laid out straight or round a circle
-const straight = (len, h) => (u, v) => [u * len, -v * h];
-const round = (r, h) => (u, v) => [(r + v * h) * Math.sin(u * TAU), -(r + v * h) * Math.cos(u * TAU)];
+const straight = (len: number, h: number): RunMap => (u, v) => [u * len, -v * h];
+const round = (r: number, h: number): RunMap => (u, v) => [(r + v * h) * Math.sin(u * TAU), -(r + v * h) * Math.cos(u * TAU)];
 
 /** Greek key: n times along `at` (u 0 … 1). */
-function meander(x, at, n, w) {
-  const step = (pts) => {
+function meander(x: CanvasRenderingContext2D, at: RunMap, n: number, w: number): void {
+  const step = (pts: Point2D[]) => {
     x.beginPath();
     pts.forEach(([a, b], i) => {
       const from = pts[i - 1] || [a, b];
@@ -149,14 +205,14 @@ function meander(x, at, n, w) {
   x.lineJoin = 'miter';
   x.lineCap = 'square';
   x.lineWidth = w;
-  for (let i = 0; i < n; i++) step([[4, 0], [0, 0], [0, 3], [3, 3], [3, 1], [1, 1], [1, 2], [2, 2]].map(([a, b]) => [(i + a / 4) / n, b / 3]));
+  for (let i = 0; i < n; i++) step(([[4, 0], [0, 0], [0, 3], [3, 3], [3, 1], [1, 1], [1, 2], [2, 2]] as Point2D[]).map(([a, b]) => [(i + a / 4) / n, b / 3]));
   x.restore();
 }
 
 /** The running wave: n crests, each curling over. */
-function waves(x, at, n, w) {
+function waves(x: CanvasRenderingContext2D, at: RunMap, n: number, w: number): void {
   for (let i = 0; i < n; i++) {
-    const pts = [];
+    const pts: Point2D[] = [];
     for (let k = 0; k <= 14; k++) {
       // from the last crest's foot up the back of this one …
       const t = k / 14;
@@ -178,7 +234,7 @@ function waves(x, at, n, w) {
 }
 
 /** Leaves in a row, a bead between each and the next. */
-function leaves(x, at, n, w) {
+function leaves(x: CanvasRenderingContext2D, at: RunMap, n: number, w: number): void {
   for (let i = 0; i < n; i++) {
     const u = (i + 0.5) / n;
     const half = 0.36 / n;
@@ -200,12 +256,12 @@ function leaves(x, at, n, w) {
 }
 
 /** Lozenges and beads. */
-function lozenges(x, at, n, w) {
+function lozenges(x: CanvasRenderingContext2D, at: RunMap, n: number, w: number): void {
   for (let i = 0; i < n; i++) {
     const u = (i + 0.5) / n;
     const h = 0.33 / n;
     x.beginPath();
-    for (const [a, b] of [[-h, 0.5], [0, 0.92], [h, 0.5], [0, 0.08]]) x.lineTo(...at(u + a, b));
+    for (const [a, b] of [[-h, 0.5], [0, 0.92], [h, 0.5], [0, 0.08]] as Point2D[]) x.lineTo(...at(u + a, b));
     x.closePath();
     x.lineWidth = w * 0.7;
     x.stroke();
@@ -217,7 +273,7 @@ function lozenges(x, at, n, w) {
 }
 
 /** Bead and reel. */
-function reels(x, at, n, w) {
+function reels(x: CanvasRenderingContext2D, at: RunMap, n: number, w: number): void {
   for (let i = 0; i < n; i++) {
     const h = 0.27 / n;
     x.beginPath();
@@ -231,8 +287,8 @@ function reels(x, at, n, w) {
 
 // ------------------------------------------------------------------ the ornaments
 // (the five kinds a book can have; their names are from when they were other pictures)
-const swirl = (cx, cy, r, from, turns, dir, end = 0.12, n = 46) => {
-  const pts = [];
+const swirl = (cx: number, cy: number, r: number, from: number, turns: number, dir: number, end = 0.12, n = 46): Point2D[] => {
+  const pts: Point2D[] = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     const a = from + dir * t * turns * TAU;
@@ -242,7 +298,7 @@ const swirl = (cx, cy, r, from, turns, dir, end = 0.12, n = 46) => {
   return pts;
 };
 
-function rosette(x, r, fine) {
+function rosette(x: CanvasRenderingContext2D, r: number, fine: boolean): void {
   if (!fine) {
     for (let i = 0; i < 8; i++) {
       petal(x, (i / 8) * TAU + TAU / 16, r * 0.24, r, r * 0.5);
@@ -276,7 +332,7 @@ function rosette(x, r, fine) {
   dot(x, 0, 0, r * 0.03);
 }
 
-function key(x, r, fine) {
+function key(x: CanvasRenderingContext2D, r: number, fine: boolean): void {
   if (!fine) {
     // two square keys, back to back
     const s = r * 0.9;
@@ -285,7 +341,7 @@ function key(x, r, fine) {
     x.lineWidth = r * 0.17;
     for (const m of [-1, 1]) {
       x.beginPath();
-      for (const [a, b] of [[0, -0.8], [1.08, -0.8], [1.08, 0.8], [0.3, 0.8], [0.3, -0.22], [0.72, -0.22], [0.72, 0.3]]) x.lineTo(m * a * s, b * s);
+      for (const [a, b] of [[0, -0.8], [1.08, -0.8], [1.08, 0.8], [0.3, 0.8], [0.3, -0.22], [0.72, -0.22], [0.72, 0.3]] as Point2D[]) x.lineTo(m * a * s, b * s);
       x.stroke();
     }
     x.restore();
@@ -310,11 +366,11 @@ function key(x, r, fine) {
   dot(x, 0, 0, r * 0.07);
 }
 
-function wave(x, r, fine) {
+function wave(x: CanvasRenderingContext2D, r: number, fine: boolean): void {
   if (!fine) {
     // a scroll curling over at both ends
     const half = swirl(r * 0.5, -r * 0.02, r * 0.46, Math.PI * 0.86, 1.45, 1, 0.14, 40).reverse();
-    const all = [...half, [0, 0], ...half.map(([a, b]) => [-a, -b]).reverse()];
+    const all: Point2D[] = [...half, [0, 0], ...half.map(([a, b]): Point2D => [-a, -b]).reverse()];
     ribbon(x, all, (t) => r * (0.09 + 0.17 * Math.pow(Math.sin(Math.PI * t), 1.5)));
     for (const m of [-1, 1]) dot(x, m * r * 0.5, -m * r * 0.02, r * 0.1);
     return;
@@ -338,12 +394,12 @@ function wave(x, r, fine) {
   dot(x, 0, 0, r * 0.045);
 }
 
-function palmette(x, r, fine) {
-  const half = (scale, n, w, spread) => {
+function palmette(x: CanvasRenderingContext2D, r: number, fine: boolean): void {
+  const half = (scale: number, n: number, w: number, spread: number) => {
     for (let i = -n; i <= n; i++) {
       const k = Math.abs(i) / n;
       const L = scale * (1 - 0.46 * Math.pow(k, 1.7));
-      const pts = [];
+      const pts: Point2D[] = [];
       for (let j = 0; j <= 22; j++) {
         const t = j / 22;
         const a = (i / n) * spread * (0.5 + 0.62 * t);
@@ -368,7 +424,7 @@ function palmette(x, r, fine) {
   for (const s of [-1, 1]) {
     // the volutes it springs from, and the tendril that closes round it
     ribbon(x, swirl(s * r * 0.2, r * 0.07, r * 0.17, s > 0 ? Math.PI * 1.02 : -Math.PI * 0.02, 1.6, s, 0.1), (t) => r * (0.04 - 0.02 * t));
-    const pts = [];
+    const pts: Point2D[] = [];
     for (let i = 0; i <= 60; i++) {
       const t = i / 60;
       const a = Math.PI * (0.93 - 0.93 * t);
@@ -388,8 +444,8 @@ function palmette(x, r, fine) {
   x.restore();
 }
 
-function sun(x, r, fine) {
-  const ray = (a, r0, r1, w) => {
+function sun(x: CanvasRenderingContext2D, r: number, fine: boolean): void {
+  const ray = (a: number, r0: number, r1: number, w: number) => {
     x.save();
     x.rotate(a);
     x.beginPath();
@@ -419,7 +475,7 @@ function sun(x, r, fine) {
       x.fill();
     } else {
       // a flame between two straight rays
-      const pts = [];
+      const pts: Point2D[] = [];
       for (let j = 0; j <= 40; j++) {
         const t = j / 40;
         const d = r * (0.375 + 0.5 * t);
@@ -442,19 +498,19 @@ function sun(x, r, fine) {
 
 // ornament, the running pattern of its border, how wide one of its units is (of the pattern's height), and the lines that
 // close a spine at head and tail (cm: width, or space if negative)
-const DIES = {
+const DIES: Record<string, DieDef> = {
   rings: { draw: rosette, run: reels, unit: 1.5, lines: [0.085, -0.075, 0.03] },
   grid: { draw: key, run: meander, unit: 4 / 3, lines: [0.03, -0.07, 0.085, -0.07, 0.03] },
   waves: { draw: wave, run: waves, unit: 1.28, lines: [0.04, -0.09, 0.04] },
   stack: { draw: palmette, run: leaves, unit: 0.86, lines: [0.11] },
   orbit: { draw: sun, run: lozenges, unit: 1.15, lines: [0.03, -0.06, 0.03, -0.06, 0.03] },
 };
-const dieOf = (look) => DIES[look.motif] || DIES.rings;
+const dieOf = (look: StampingLook): DieDef => DIES[look.motif] || DIES.rings;
 
 // ------------------------------------------------------------------ lettering
 const GREEK = /[\u0370-\u03ff\u1f00-\u1fff]/;
 /** In capitals (Greek without its breathings and accents, as capitals are set). */
-export function capitals(text) {
+export function capitals(text: string): string {
   return Array.from(String(text))
     .map((ch) => (GREEK.test(ch) ? ch.normalize('NFD').replace(/\u0345/g, 'ι').replace(/[\u0300-\u036f]/g, '') : ch))
     .join('')
@@ -462,25 +518,25 @@ export function capitals(text) {
 }
 
 /** A title and what follows it: "Flatland: A Romance of Many Dimensions" → [Flatland, A Romance of Many Dimensions]. */
-export function titleParts(title) {
+export function titleParts(title?: string): [string, string] {
   const t = String(title || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim() || 'Untitled';
   const m = t.match(/^(.{3,}?)(?:\s*[:;]\s+|\s+[–—-]\s+|\s+(?=[([]))(.{2,})$/);
   return m ? [m[1].trim(), m[2].replace(/^[([]\s*(.*?)\s*[)\]]$/, '$1').trim()] : [t, ''];
 }
 
 /** An author, from the whole name to the shortest a spine may have room for: the family name. */
-function names(author) {
+function names(author?: string): string[] {
   const all = String(author || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   if (!all) return [];
   const people = all.split(/\s*(?:;|&| and | und )\s*/).filter(Boolean);
-  const family = people.map((p) => (p.includes(',') ? p.split(',')[0] : p.replace(/\s+(jr|sr|i{1,3})\.?$/i, '').split(' ').pop()));
+  const family = people.map((p) => (p.includes(',') ? p.split(',')[0] : p.replace(/\s+(jr|sr|i{1,3})\.?$/i, '').split(' ').pop() || ''));
   const out = [people.join(' · ')];
-  for (const s of [family.length < 3 ? family.join(' · ') : family[0] + ' et al.', family[0]]) if (s.length < out.at(-1).length) out.push(s);
+  for (const s of [family.length < 3 ? family.join(' · ') : family[0] + ' et al.', family[0]]) if (s.length < out[out.length - 1].length) out.push(s);
   return out;
 }
 
 /** A run of type: { font, size, track (between letters, em), up: how far below the middle its baseline goes (em) }. */
-const FACE = {
+const FACE: Record<FaceKey, FaceDef> = {
   caps: { font: (s) => `400 ${s}px ${FONTS.serif}`, track: 0.105, up: 0.345 },
   roman: { font: (s) => `400 ${s}px ${FONTS.serif}`, track: 0.006, up: 0.26 },
   italic: { font: (s) => `italic 400 ${s}px ${FONTS.serif}`, track: 0.006, up: 0.26 },
@@ -488,12 +544,12 @@ const FACE = {
 };
 // (type is measured and drawn at a hundred times its size in cm: a canvas rounds small sizes)
 const BIG = 100;
-function width(x, text, face, size) {
+function width(x: CanvasRenderingContext2D, text: string, face: FaceKey, size: number): number {
   x.font = FACE[face].font(BIG);
   return ((x.measureText(text).width / BIG) + FACE[face].track * (Array.from(text).length - 1)) * size;
 }
 /** Write at (px, py): the middle of the letters' height at py; align 0 left … 0.5 middle … 1 right. */
-function write(x, text, face, size, px, py, align = 0) {
+function write(x: CanvasRenderingContext2D, text: string, face: FaceKey, size: number, px: number, py: number, align = 0): number {
   const F = FACE[face];
   const all = width(x, text, face, size);
   x.save();
@@ -515,19 +571,19 @@ function write(x, text, face, size, px, py, align = 0) {
   x.restore();
   return all;
 }
-function cut(x, text, face, size, room) {
+function cut(x: CanvasRenderingContext2D, text: string, face: FaceKey, size: number, room: number): string {
   if (width(x, text, face, size) <= room) return text;
   let t = Array.from(text);
   while (t.length > 1 && width(x, t.join('') + '…', face, size) > room) t = t.slice(0, -1);
   return t.join('').replace(/[\s,.:;·–—-]+$/, '') + '…';
 }
 /** Break a text into n lines as even as they can be. */
-function evenly(x, text, face, n) {
+function evenly(x: CanvasRenderingContext2D, text: string, face: FaceKey, n: number): string[] {
   const words = text.split(' ');
   if (n <= 1 || words.length < 2) return [text];
-  const w = (a, b) => width(x, words.slice(a, b).join(' '), face, 1);
-  let best = null;
-  const go = (from, left, lines, worst) => {
+  const w = (a: number, b: number) => width(x, words.slice(a, b).join(' '), face, 1);
+  let best: { worst: number; lines: string[] } | null = null;
+  const go = (from: number, left: number, lines: string[], worst: number) => {
     if (best && worst >= best.worst) return;
     if (left === 1) {
       const m = Math.max(worst, w(from, words.length));
@@ -537,15 +593,15 @@ function evenly(x, text, face, n) {
     for (let i = from + 1; i <= words.length - left + 1; i++) go(i, left - 1, [...lines, words.slice(from, i).join(' ')], Math.max(worst, w(from, i)));
   };
   go(0, Math.min(n, words.length), [], 0);
-  return best.lines;
+  return best!.lines;
 }
 
 // ------------------------------------------------------------------ the spine
 const LEATHERS = ['#4a1417', '#14211c', '#181a2b', '#1a1512', '#3a2314'];
 /** A label's leather: dark, and not the binding's own colour. */
-function labelOf(look, seed) {
+function labelOf(look: StampingLook, seed: string): string {
   const [r, g, b] = hexToRgb(look.cloth);
-  const far = (h) => {
+  const far = (h: string) => {
     const [x, y, z] = hexToRgb(h);
     return Math.hypot(x - r * 0.4, y - g * 0.4, z - b * 0.4);
   };
@@ -553,10 +609,10 @@ function labelOf(look, seed) {
   return best[Math.floor(hash01(seed, 5) * 2)];
 }
 const GOLD = '#d9ab5f';
-const foilOf = (look) => (luminance(look.cloth) < 0.3 ? look.accent : look.ink);
+const foilOf = (look: StampingLook): string => (luminance(look.cloth) < 0.3 ? look.accent : look.ink);
 
 /** What stamps a spine: how its styles are called by the ones who look after a book's details (ui.js). */
-export const SPINES = [
+export const SPINES: SpineStyleOption[] = [
   { key: 'serif', label: 'Lettering' },
   { key: 'mono', label: 'Label' },
   { key: 'sans', label: 'Compartments' },
@@ -566,7 +622,7 @@ export const SPINES = [
  * A spine's artwork. arc: the width it covers, round the curve; face: the width seen from the front, which the lettering
  * is sized for; H: its height (all cm).
  */
-export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
+export function spineArt(meta: StampingMeta, look: StampingLook, arc: number, H: number, face: number, aniso: number, res = 66): THREE.DataTexture {
   const style = look.spineStyle === 'mono' || look.spineStyle === 'sans' ? look.spineStyle : 'serif';
   const x = sheet(arc, H, Math.min(res, 1536 / H));
   const k = H / 23; // everything in proportion to a book 23 cm high
@@ -576,14 +632,14 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
   const mid = arc / 2;
 
   /** The lines that close it, from y on, going down (dir 1) or up (−1). Returns where they end. */
-  const lines = (y, dir, set = die.lines) => {
+  const lines = (y: number, dir: number, set: number[] = die.lines): number => {
     for (const w of dir > 0 ? set : [...set].reverse()) {
       if (w > 0) x.fillRect(0, dir > 0 ? y : y - w * k, arc, w * k);
       y += dir * Math.abs(w) * k;
     }
     return y;
   };
-  const device = (y, r) => {
+  const device = (y: number, r: number) => {
     x.save();
     x.translate(mid, y);
     die.draw(x, r, false);
@@ -616,10 +672,10 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
   const aSize = Math.min(0.72 * k, (flat * 0.42) / 0.47);
 
   /** The title as it fits into `room`: [{ text, face, size, y }], and how long it gets. */
-  const setTitle = (room) => {
+  const setTitle = (room: number): SpineTitle => {
     const caps = capitals(main);
     const full = rest ? `${main}: ${rest}` : main;
-    const out = (rows) => ({ rows, long: Math.max(...rows.map((r) => width(x, r.text, r.face, r.size))) });
+    const out = (rows: SpineRow[]): SpineTitle => ({ rows, long: Math.max(...rows.map((r) => width(x, r.text, r.face, r.size))) });
     // capitals, with what follows them in italics (beside them, or under them on a thick spine)
     if (rest) {
       const w = width(x, caps, 'caps', tall);
@@ -641,7 +697,7 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
     for (const s of [0.66, 0.58]) if (width(x, main, 'roman', text * s) <= room) return out([{ text: main, face: 'roman', size: text * s, y: 0 }]);
     return out([{ text: cut(x, main, 'roman', text * 0.58, room), face: 'roman', size: text * 0.58, y: 0 }]);
   };
-  const put = (T, at) => {
+  const put = (T: SpineTitle, at: number) => {
     for (const r of T.rows) write(x, r.text, r.face, r.size, r.dx === undefined ? at + T.long / 2 : at + r.dx, r.y, r.dx === undefined ? 0.5 : 0);
   };
 
@@ -650,7 +706,7 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
   const gap = who.length ? 0.95 * k : 0;
   let author = '';
   let aw = 0;
-  let T = null;
+  let T: SpineTitle | null = null;
   for (const name of who.length ? who : ['']) {
     author = name;
     aw = name ? width(x, name, 'small', aSize) : 0;
@@ -662,27 +718,28 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
     aw = width(x, author, 'small', aSize);
     T = setTitle(run - aw - gap - (label ? 1.1 * k : 0));
   }
+  const title = T!;
   if (label) {
     // a leather label holding both, closed by a line at either end
     const pad = 0.55 * k;
-    const long = Math.min(run, aw + gap + T.long + 2 * pad);
+    const long = Math.min(run, aw + gap + title.long + 2 * pad);
     x.restore();
     coat(x, LABEL);
     x.fillRect(0, from, arc, long);
     coat(x, FOIL);
     lines(from + 0.1 * k, 1, [0.05]);
     lines(from + long - 0.1 * k, -1, [0.05]);
-    if (author) x.fillRect(0, from + pad + T.long + gap / 2 - 0.0175 * k, arc, 0.035 * k);
+    if (author) x.fillRect(0, from + pad + title.long + gap / 2 - 0.0175 * k, arc, 0.035 * k);
     x.save();
     x.translate(mid, 0);
     x.rotate(Math.PI / 2);
-    put(T, from + pad);
-    if (author) write(x, author, 'small', aSize, from + pad + T.long + gap, 0);
+    put(title, from + pad);
+    if (author) write(x, author, 'small', aSize, from + pad + title.long + gap, 0);
   } else {
     if (author) write(x, author, 'small', aSize, from, 0);
     // the title in the middle of what is left
     const a = from + aw + gap;
-    put(T, a + (to - a - T.long) / 2);
+    put(title, a + (to - a - title.long) / 2);
   }
   x.restore();
   return stamped(x, { cloth: look.cloth, foil: label ? GOLD : foilOf(look), label }, aniso);
@@ -690,7 +747,7 @@ export function spineArt(meta, look, arc, H, face, aniso, res = 66) {
 
 // ------------------------------------------------------------------ the cover
 /** A typeset cover W × H cm: title, ornament and author in a border. */
-export function coverArt(meta, look, W, H, aniso, res = 72) {
+export function coverArt(meta: StampingMeta, look: StampingLook, W: number, H: number, aniso: number, res = 72): THREE.DataTexture {
   const x = sheet(W, H, Math.min(res, 1024 / W));
   const k = Math.min(W / 15.5, H / 22);
   const die = dieOf(look);
@@ -700,7 +757,7 @@ export function coverArt(meta, look, W, H, aniso, res = 72) {
   const at = 0.72 * k;
   const band = 0.62 * k;
   coat(x, BLIND);
-  const frame = (d, w) => {
+  const frame = (d: number, w: number) => {
     x.lineWidth = w;
     x.save();
     x.lineJoin = 'miter';
@@ -735,8 +792,8 @@ export function coverArt(meta, look, W, H, aniso, res = 72) {
   const [main, rest] = titleParts(meta.title);
   const room = W - 2 * (inner + 0.95 * k);
   const caps = capitals(main);
-  let set = null;
-  for (const [face, sizes, most] of [['caps', [1.42, 1.24, 1.06, 0.92], 3], ['caps', [0.8], 4], ['roman', [1.0, 0.86, 0.74], 5]]) {
+  let set: { face: FaceKey; size: number; lines: string[] } | null = null;
+  for (const [face, sizes, most] of [['caps', [1.42, 1.24, 1.06, 0.92], 3], ['caps', [0.8], 4], ['roman', [1.0, 0.86, 0.74], 5]] as const) {
     for (const s of sizes) {
       for (let n = 1; n <= most && !set; n++) {
         const lines = evenly(x, face === 'caps' ? caps : main, face, n);

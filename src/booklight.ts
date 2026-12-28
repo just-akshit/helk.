@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { daylight } from './lightfield.js';
-import { lightUniforms as U } from './bookmats.js';
+import { lightUniforms as U } from './bookmats.ts';
 import { DAY, roomLight } from './roomlight.ts';
 
 const _inv = new THREE.Matrix4();

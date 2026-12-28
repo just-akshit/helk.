@@ -4,17 +4,106 @@
 import * as THREE from 'three';
 import { NARC } from './block.ts';
 import { ROWS } from './lightfield.js';
-import { LEAF_GLSL, SHADE_GLSL } from './airleaf.js';
+import { LEAF_GLSL, SHADE_GLSL } from './airleaf.ts';
 import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { FAR_CM, NEAR_CM } from './papermaps.ts';
 import { CLEAN, LEAF_YEARS_GLSL, NOISE_GLSL, RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
 import { LAMP_GLSL, PAST_RIMS_GLSL, roomLight } from './roomlight.ts';
+import type { PaperUniforms, ResolvedPaper } from './paper.ts';
+
+export interface LightUniforms {
+  domeK: THREE.IUniform<THREE.Vector3>;
+  keyK: THREE.IUniform<THREE.Vector3>;
+  flame0: THREE.IUniform<THREE.Vector3>;
+  flame1: THREE.IUniform<THREE.Vector3>;
+  flameP0: THREE.IUniform<THREE.Vector4>;
+  flameP1: THREE.IUniform<THREE.Vector4>;
+  lampDir: THREE.IUniform<THREE.Vector3>;
+  lampCone: THREE.IUniform<THREE.Vector2>;
+  tBeam: THREE.IUniform<THREE.Texture>;
+  beamM: THREE.IUniform<THREE.Matrix4>;
+  beamOn: THREE.IUniform<number>;
+  dusk: THREE.IUniform<number>;
+  nightK: THREE.IUniform<number>;
+  tE: THREE.IUniform<THREE.DataTexture | null>;
+  tK: THREE.IUniform<THREE.DataTexture | null>;
+  tV: THREE.IUniform<THREE.DataTexture | null>;
+  turnV: THREE.IUniform<THREE.Vector2>;
+  keyDir: THREE.IUniform<THREE.Vector3>;
+  keyE: THREE.IUniform<THREE.Vector3>;
+  keyTone: THREE.IUniform<THREE.Vector3>;
+  keyNear: THREE.IUniform<number>;
+  openDay: THREE.IUniform<THREE.Vector2>;
+  tD: THREE.IUniform<THREE.DataTexture>;
+  tShade: THREE.IUniform<THREE.Texture>;
+  shadeAt: THREE.IUniform<THREE.Vector4>;
+  shadeLevel: THREE.IUniform<number>;
+  shadeK: THREE.IUniform<THREE.Vector3>;
+  alone: THREE.IUniform<number>;
+  shadeP0: THREE.IUniform<THREE.Vector4>;
+  shadeP1: THREE.IUniform<THREE.Vector4>;
+  eye: THREE.IUniform<THREE.Vector3>;
+  toWorld: THREE.IUniform<THREE.Matrix3>;
+}
+
+export interface BookPaperUniforms extends PaperUniforms {
+  paperNear: THREE.IUniform<THREE.Texture>;
+  paperFar: THREE.IUniform<THREE.Texture>;
+  paperSkin: THREE.IUniform<THREE.Texture>;
+}
+
+export interface PagePaperState {
+  cockle?: { texture: THREE.Texture };
+  near?: { texture: THREE.Texture };
+  far?: { texture: THREE.Texture };
+  skin?: THREE.IUniform<THREE.Texture>;
+  u?: BookPaperUniforms;
+  pages?: THREE.ShaderMaterial[];
+  fitted?: string;
+  ready?: Map<string, THREE.ShaderMaterial[]>;
+}
+
+export interface LeafUniforms {
+  mapFront: THREE.IUniform<THREE.Texture>;
+  mapBack: THREE.IUniform<THREE.Texture>;
+  inkFront: THREE.IUniform<THREE.Texture>;
+  inkBack: THREE.IUniform<THREE.Texture>;
+  paperSeed: THREE.IUniform<THREE.Vector2>;
+  laid2: THREE.IUniform<THREE.Vector3>;
+  tStain: THREE.IUniform<THREE.Texture>;
+  tBend: THREE.IUniform<THREE.Texture>;
+  bendAt: THREE.IUniform<THREE.Vector4>;
+  bendK: THREE.IUniform<number>;
+  chart: THREE.IUniform<number>;
+  leafTint: THREE.IUniform<THREE.Color>;
+  hairSide: THREE.IUniform<number>;
+}
+
+export interface PageMaterials {
+  rest: THREE.ShaderMaterial[];
+  air: THREE.ShaderMaterial[];
+}
+
+export interface OpenBookMaterials {
+  edge: THREE.ShaderMaterial;
+  cloth: THREE.ShaderMaterial;
+  band: THREE.ShaderMaterial;
+  hollow: THREE.ShaderMaterial;
+  table: THREE.ShaderMaterial;
+}
+
+export interface DressOpenBookOptions {
+  cloth: THREE.ColorRepresentation;
+  maps: { map: THREE.IUniform<THREE.Texture>; tile: number };
+  paper: ResolvedPaper | null;
+  book: { leaves: number; seed: number; W: number; H: number; leather?: boolean };
+}
 
 // Day on a flat open page gives the paper exactly the tone it has always had in Folio.
 const EXPO = 'vec3(1.081, 1.061, 1.056)';
 
 /** Shared by every book shader. */
-export const COMMON = /* glsl */ `
+export const COMMON: string = /* glsl */ `
 ${NOISE_GLSL}// bright paper eases into white instead of clipping; in a coloured light it keeps its hue, all three going by the brightest
 vec3 folioEase(vec3 c) {
   vec3 a = min(c, vec3(0.84)) + 0.16 * (1.0 - exp(-max(vec3(0.0), c - 0.84) / 0.16));
@@ -53,18 +142,21 @@ const blankWhite = (() => {
   return t;
 })();
 
+const flameP0 = { value: new THREE.Vector4(0, 0, 50, 0) }; // where they stand, and their strength
+const flameP1 = { value: new THREE.Vector4(0, 0, 50, 0) };
+
 /**
  * Light and camera, shared by every material of the open book (set by openbook.js, booklight.ts and the reader).
  * Light comes in four parts, each worked out once for how the book lies and scaled here: the room by day, the window
  * by day, and up to two lamps or flames (called flames throughout).
  */
-export const lightUniforms = {
+export const lightUniforms: LightUniforms = {
   domeK: { value: new THREE.Vector3(1, 1, 1) }, // how much of the room's day is left, and its tint
   keyK: { value: new THREE.Vector3(1, 1, 1) }, // … and of the window's
   flame0: { value: new THREE.Vector3() }, // the two flames' colour, flicker included
   flame1: { value: new THREE.Vector3() },
-  flameP0: { value: new THREE.Vector4(0, 0, 50, 0) }, // where they stand, and their strength
-  flameP1: { value: new THREE.Vector4(0, 0, 50, 0) },
+  flameP0,
+  flameP1,
   lampDir: { value: new THREE.Vector3(0, 0, -1) }, // flame 1 may have a shade: which way it points …
   lampCone: { value: new THREE.Vector2(-3, -2) }, // … and the cosines where its light ends and where it is full
   tBeam: { value: blankWhite }, // … or come through a window whose pattern it throws
@@ -87,14 +179,11 @@ export const lightUniforms = {
   shadeLevel: { value: 0 },
   shadeK: { value: new THREE.Vector3(0.85, 0.62, 0.62) },
   alone: { value: 1 },
-  shadeP0: { value: null }, // (flameP0 and flameP1)
-  shadeP1: { value: null },
+  shadeP0: { value: flameP0.value }, // (flameP0 and flameP1)
+  shadeP1: { value: flameP1.value },
   eye: { value: new THREE.Vector3(0, 0, 100) }, // the camera, in the book's frame
   toWorld: { value: new THREE.Matrix3() }, // the book's frame to the room's, for what glossy paper mirrors
 };
-
-lightUniforms.shadeP0.value = lightUniforms.flameP0.value;
-lightUniforms.shadeP1.value = lightUniforms.flameP1.value;
 
 /** GLSL: how much of flame 1 comes a place's way: past its shade, through its window's pattern. */
 const BEAM_GLSL = /* glsl */ `
@@ -146,7 +235,7 @@ vec3 litE() {
 }
 `;
 
-const lit = (extra, uniforms, vary = '', body = '') => ({
+const lit = (extra: string, uniforms: Record<string, THREE.IUniform<unknown>>, vary = '', body = '') => ({
   uniforms: { ...lightUniforms, ...uniforms },
   vertexShader: `${VERT_LIT}
 ${vary}
@@ -170,18 +259,18 @@ ${extra}`,
 });
 
 // ------------------------------------------------------------------ paper
-export const clearInk = (() => {
+export const clearInk: THREE.DataTexture = (() => {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 0]), 1, 1);
   t.needsUpdate = true;
   return t;
 })();
 
 /** The paper's look, shared by every leaf (paper.js sets it for the book). */
-export function paperUniforms(paper) {
+export function paperUniforms(paper: PagePaperState): BookPaperUniforms {
   if (!paper.u)
     paper.u = {
-      paperNear: { value: paper.near.texture }, // the fibres' relief (papermaps.js)
-      paperFar: { value: paper.far.texture }, // the broader relief, how thick the pulp lies, flecks
+      paperNear: { value: paper.near!.texture }, // the fibres' relief (papermaps.js)
+      paperFar: { value: paper.far!.texture }, // the broader relief, how thick the pulp lies, flecks
       paperTint: { value: new THREE.Color(0xe9e8e4) },
       paperRough: { value: 0.86 },
       pagePaper: { value: new THREE.Color(1, 1, 1) }, // a scan's own paper colour: what shows through is its ink, not that
@@ -204,7 +293,7 @@ export function paperUniforms(paper) {
       laidK: { value: 0 }, // laid and chain lines (laid paper)
       // papyrus, parchment and the like (paper.js, SKINS): their own colour, a picture, and its mean; is there one, is the
       // back turned by a quarter, how plain the flesh side is, is what's on it gold
-      paperSkin: paper.skin,
+      paperSkin: paper.skin!,
       skinK: { value: new THREE.Vector4() },
       skinMean: { value: new THREE.Color(1, 1, 1) },
     };
@@ -212,7 +301,7 @@ export function paperUniforms(paper) {
 }
 
 /** One leaf's own uniforms: its two printed sides, the ink on them, its place on the paper roll. */
-export function leafUniforms() {
+export function leafUniforms(): LeafUniforms {
   return {
     mapFront: { value: blankWhite },
     mapBack: { value: blankWhite },
@@ -244,7 +333,7 @@ export { blankWhite };
  *  - what years and hands left on it, and its ragged or deckled edge (years.js); laid lines.
  * Everything lives on the paper and moves with it.
  */
-export function makePageMaterials(paper, u, used = true) {
+export function makePageMaterials(paper: PagePaperState, u: LeafUniforms, used = true): PageMaterials {
   // Each face has a program of its own: with both in one, this shader was too large for many a graphics chip to run at full
   // speed. `rest`: lying on the right, on the left; `air`: its front, its back.
   const [rest, air] = [false, true].map((up) => [false, true].map((back) => makePageMaterial(paper, u, up, back)));
@@ -259,8 +348,8 @@ export function makePageMaterials(paper, u, used = true) {
  * What the paper in use asks of the shader beyond the plain sheet: only that is built into it (pressed type, a skin, laid
  * lines, dark pages …). Called before every picture; it costs something only when that has changed.
  */
-export function fitPages(paper) {
-  const { skinK, printK, throughK, laidK } = paper.u;
+export function fitPages(paper: PagePaperState): void {
+  const { skinK, printK, throughK, laidK } = paper.u!;
   const on = traits(skinK.value.x, skinK.value.w, printK.value.w, throughK.value.y, laidK.value);
   const key = on.join(' ');
   if (key === paper.fitted) return;
@@ -271,7 +360,7 @@ export function fitPages(paper) {
  * The same materials on another paper (r: paper.js), to be compiled before a book on it is opened; none, if that has been
  * done. They are kept: while there is one, the next of its kind needs no compiling.
  */
-export function pagesOn(paper, r) {
+export function pagesOn(paper: PagePaperState, r: ResolvedPaper): THREE.ShaderMaterial[] {
   const [is, , , gold] = r.skin || [0, 0, 0, 0];
   const on = traits(is, gold, r.print[3], r.through[1], r.laidK);
   const key = on.join(' ');
@@ -284,19 +373,20 @@ export function pagesOn(paper, r) {
   return all;
 }
 const TRAITS = ['DUSK', 'SKIN', 'GOLD', 'PRESSED', 'RAISED', 'LAID'];
-const traits = (skin, gold, pressed, raised, laid) => {
+const traits = (skin: number, gold: number, pressed: number, raised: number, laid: number): string[] => {
   const has = [lightUniforms.dusk.value > 0 && gold < 0.5, skin > 0.5, gold > 0.5, pressed > 0, raised > 0, laid > 0];
   return TRAITS.filter((_, i) => has[i]);
 };
-const fit = (m, on) => {
+const fit = (m: THREE.ShaderMaterial, on: string[]): void => {
   for (const t of TRAITS) delete m.defines[t];
   for (const t of on) m.defines[t] = 1;
   m.needsUpdate = true;
 };
 
-function makePageMaterial(paper, u, air, back) {
-  const [near, far] = back ? ['Back', 'Front'] : ['Front', 'Back'];
-  const sides = { mapNear: u[`map${near}`], mapFar: u[`map${far}`], inkNear: u[`ink${near}`], inkFar: u[`ink${far}`] };
+function makePageMaterial(paper: PagePaperState, u: LeafUniforms, air: boolean, back: boolean): THREE.ShaderMaterial {
+  const sides = back
+    ? { mapNear: u.mapBack, mapFar: u.mapFront, inkNear: u.inkBack, inkFar: u.inkFront }
+    : { mapNear: u.mapFront, mapFar: u.mapBack, inkNear: u.inkFront, inkFar: u.inkBack };
   return new THREE.ShaderMaterial({
     defines: { ...(air && { AIR: 1 }), ...(back && { BACK: 1 }) },
     uniforms: { ...lightUniforms, ...roomUniforms, ...paperUniforms(paper), ...u, ...sides },
@@ -782,7 +872,7 @@ void main() {
  * book, which face (0 head, 1 tail, 2 fore-edge), how far the leaves stand apart there
  * (1: lying close).
  */
-export function makeEdgeMaterial({ map, color = '#dcd9d0' }) {
+export function makeEdgeMaterial({ map, color = '#dcd9d0' }: { map: THREE.Texture; color?: THREE.ColorRepresentation }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...lit(
       /* glsl */ `
@@ -852,7 +942,7 @@ void main() {
 }
 
 // ------------------------------------------------------------------ cloth, endpaper, silk
-export function makeClothMaterial({ color, end = '#d9d2c1' }) {
+export function makeClothMaterial({ color, end = '#d9d2c1' }: { color: THREE.ColorRepresentation; end?: THREE.ColorRepresentation }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...lit(
       /* glsl */ `
@@ -899,7 +989,7 @@ void main() {
 }
 
 /** Silk wound over a core: two colours by turns, each bead round and glossy. */
-export function makeBandMaterial({ light = '#ebe3cd', deep = '#4a1d18' }) {
+export function makeBandMaterial({ light = '#ebe3cd', deep = '#4a1d18' }: { light?: THREE.ColorRepresentation; deep?: THREE.ColorRepresentation } = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...lit(
       /* glsl */ `
@@ -925,7 +1015,7 @@ void main() {
   });
 }
 
-export function makeHollowMaterial(color = '#8d8372') {
+export function makeHollowMaterial(color: THREE.ColorRepresentation = '#8d8372'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...lit('uniform vec3 color;\nvoid main() { gl_FragColor = vec4(folioOut(color * litE()), 1.0); }', { color: { value: new THREE.Color(color) } }),
     side: THREE.DoubleSide,
@@ -936,7 +1026,7 @@ export function makeHollowMaterial(color = '#8d8372') {
  * The table, in the page's own colour (palette.js), in all the light there is: the day the book leaves it, and a lamp's
  * pool. Like the shelf's floor (stage.js) it is laid over the page as a veil: what it darkens, and what it adds.
  */
-export function makeTableMaterial() {
+export function makeTableMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...lit(
       /* glsl */ `
@@ -1025,16 +1115,16 @@ void main() {
 
 // ------------------------------------------------------------------ the open book's own set
 export const PAGE_EDGE = new THREE.Color('#c9c5b9'); // book wove, cut edges
-const SILK = ['#ebe3cd', '#4a1d18'];
+const SILK: [string, string] = ['#ebe3cd', '#4a1d18'];
 /** Endpapers against the pages: a heavier stock, a little creamier. */
 export const END_TINT = new THREE.Color(0.95, 0.9, 0.79);
 export const END_OF_SKIN = new THREE.Color(0.97, 0.95, 0.92); // (what is brown already isn't lined with browner)
 
 /** A picture as a texture, one plain colour (its own average) until it has loaded. */
-export function pictureFrom(url, plain, onLoad) {
+export function pictureFrom(url: string, plain: string, onLoad?: () => void): THREE.CanvasTexture {
   const dot = document.createElement('canvas');
   dot.width = dot.height = 1;
-  const g = dot.getContext('2d');
+  const g = dot.getContext('2d')!;
   g.fillStyle = plain;
   g.fillRect(0, 0, 1, 1);
   const map = new THREE.CanvasTexture(dot);
@@ -1048,7 +1138,7 @@ export function pictureFrom(url, plain, onLoad) {
 }
 
 /** Page edges as they are when cut: 12 cm of them wide, 128 leaves high (tools/blender/edges.py). */
-export function edgesPicture(aniso, onLoad) {
+export function edgesPicture(aniso: number, onLoad?: () => void): THREE.CanvasTexture {
   const map = pictureFrom('assets/book/edges.webp', 'rgb(189, 189, 189)', onLoad);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = aniso;
@@ -1056,7 +1146,7 @@ export function edgesPicture(aniso, onLoad) {
 }
 
 /** Materials for the one open book there is (openbook.js); `dressOpenBook` gives them a book's colours. */
-export function openBookMaterials(map) {
+export function openBookMaterials(map: THREE.Texture): OpenBookMaterials {
   return {
     edge: makeEdgeMaterial({ map, color: PAGE_EDGE }),
     cloth: makeClothMaterial({ color: '#5c1f22' }),
@@ -1067,7 +1157,7 @@ export function openBookMaterials(map) {
 }
 
 /** cloth: the binding's colour; maps: its weave (binding.bindingMaps); paper: paper.resolvePaper()'s answer. */
-export function dressOpenBook(mats, { cloth, maps, paper, book }) {
+export function dressOpenBook(mats: OpenBookMaterials, { cloth, maps, paper, book }: DressOpenBookOptions): void {
   const c = new THREE.Color(cloth);
   const u = mats.cloth.uniforms;
   u.color.value.copy(c);

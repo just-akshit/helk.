@@ -8,7 +8,7 @@
 // something moves; the light itself, with a flame's flicker, is put to it as it's laid over the page.
 
 import * as THREE from 'three';
-import { COMMON } from './bookmats.js';
+import { COMMON } from './bookmats.ts';
 import { roomLight, ROOM_LIGHT_GLSL, PAST_RIMS_GLSL, SOLE_GLSL, OPEN, DAY } from './roomlight.ts';
 
 const MAX = 24; // boxes at once
