@@ -5,16 +5,85 @@ import { inkSettings, PEN_COLORS, MARKER_COLORS, PENCIL_COLORS, PENCIL_GRADES, R
 import { $, choose, fill, slider } from './ui-common.ts';
 import { drawTool } from './ui-pictures.ts';
 
-const NAMES = { pen: 'Pen', pencil: 'Pencil', marker: 'Highlighter', eraser: 'Eraser' };
+type Rgb = readonly [number, number, number];
+type ToolKind = 'pen' | 'pencil' | 'marker' | 'eraser';
+type Range = readonly [number, number];
+
+interface InkColor {
+  readonly id: string;
+  readonly name: string;
+  readonly rgb?: Rgb;
+  readonly ui?: string;
+}
+
+interface InkGrade {
+  readonly id: string;
+  readonly name: string;
+  readonly rgb: Rgb;
+}
+
+interface InkToolState {
+  color?: string;
+  grade?: string;
+  tip?: string;
+  lines?: boolean;
+  size: number;
+  opacity?: number;
+  pressure: number;
+  smooth: number;
+}
+
+interface InkRange {
+  readonly size: Range;
+  readonly opacity?: Range;
+}
+
+interface InkSettingsApi {
+  readonly v: { readonly pencil: { grade: string } };
+  get(tool: string): InkToolState;
+  set(tool: string, key: string, value: string | number | boolean): void;
+  reset(tool: string): void;
+  onChange(fn: () => void): void;
+  penColor(): { readonly name: string; readonly rgb: Rgb };
+  pencilColor(): { readonly name: string; readonly rgb?: Rgb };
+  pencilGrade(): { readonly rgb: Rgb };
+  markerColor(tool: string): { readonly name: string; readonly ui: string };
+}
+
+interface InkApp {
+  readonly reader: {
+    readonly tool: string | null;
+    setTool(tool: string): void;
+  };
+}
+
+const INK_SETTINGS = inkSettings as unknown as InkSettingsApi;
+const TOOL_KINDS = TOOL_KIND as unknown as Record<string, ToolKind | undefined>;
+const TOOL_RANGES = RANGES as unknown as Record<ToolKind, InkRange>;
+const PEN_LIST = PEN_COLORS as unknown as readonly InkColor[];
+const PENCIL_LIST = PENCIL_COLORS as unknown as readonly InkColor[];
+const MARKER_LIST = MARKER_COLORS as unknown as readonly InkColor[];
+const GRADE_LIST = PENCIL_GRADES as unknown as readonly InkGrade[];
+
+const NAMES: Record<ToolKind, string> = { pen: 'Pen', pencil: 'Pencil', marker: 'Highlighter', eraser: 'Eraser' };
 const HOLD = 420; // ms: this long on a tool opens its settings
-const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const css = (rgb, a = 1) => `rgba(${rgb.join(',')},${a})`;
+const hexRgb = (h: string): Rgb => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const css = (rgb: readonly number[], a = 1): string => `rgba(${rgb.join(',')},${a})`;
 
 export class InkUI {
-  initInk() {
-    this.tools = [...document.querySelectorAll('#tray [data-tool]')];
+  declare app: InkApp;
+  declare body: HTMLElement;
+  declare tools: HTMLElement[];
+  declare inkTool: string;
+  declare popped: { readonly id: string } | null;
+  declare pop: (id: string, force?: boolean, by?: string) => boolean;
+  declare placePop: () => void;
+  declare pokeChrome: (ms?: number) => void;
+
+  initInk(): void {
+    this.tools = [...document.querySelectorAll<HTMLElement>('#tray [data-tool]')];
     for (const b of this.tools) {
-      const { tool } = b.dataset;
+      const tool = b.dataset.tool ?? '';
       b.appendChild(document.createElement('canvas'));
       // a tap takes it up or puts it back; held (or right-clicked) it shows its settings
       let timer = 0;
@@ -22,13 +91,13 @@ export class InkUI {
       b.addEventListener('pointerdown', () => {
         held = false;
         clearTimeout(timer);
-        timer = setTimeout(() => {
+        timer = window.setTimeout(() => {
           held = true;
           this.toolSettings(tool);
         }, HOLD);
       });
       for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(timer));
-      b.addEventListener('contextmenu', (e) => {
+      b.addEventListener('contextmenu', (e: MouseEvent) => {
         e.preventDefault();
         clearTimeout(timer);
         held = true;
@@ -39,64 +108,72 @@ export class InkUI {
         held = false;
       });
     }
-    $('tray-mini').appendChild(document.createElement('canvas'));
-    $('tray-mini').addEventListener('click', () => this.pokeChrome(4200));
+    const mini = $('tray-mini');
+    if (mini) {
+      mini.appendChild(document.createElement('canvas'));
+      mini.addEventListener('click', () => this.pokeChrome(4200));
+    }
 
     const pop = $('ink-pop');
-    pop.addEventListener('input', (e) => {
-      const { k } = e.target.dataset;
-      if (!k) return;
-      inkSettings.set(this.inkTool, k, parseFloat(e.target.value));
-      fill(e.target);
-      this.drawInkPreview();
-    });
-    pop.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      const { color, grade, tip, reset, lines } = b.dataset;
-      if (lines) {
-        inkSettings.set(this.inkTool, 'lines', inkSettings.get(this.inkTool).lines === false);
-        this.buildInkPop();
-      }
-      if (color) inkSettings.set(this.inkTool, 'color', color);
-      if (grade) inkSettings.set('pencil', 'grade', grade);
-      if (tip) inkSettings.set(this.inkTool, 'tip', tip);
-      if (reset) inkSettings.reset(this.inkTool);
-      if (color || grade || tip || reset) this.buildInkPop();
-    });
-    pop.addEventListener('keydown', (e) => e.key !== 'Escape' && e.stopPropagation());
-    inkSettings.onChange(() => this.inkTools());
+    if (pop) {
+      pop.addEventListener('input', (e: Event) => {
+        const target = e.target as HTMLInputElement | null;
+        const k = target?.dataset.k;
+        if (!target || !k) return;
+        INK_SETTINGS.set(this.inkTool, k, parseFloat(target.value));
+        fill(target);
+        this.drawInkPreview();
+      });
+      pop.addEventListener('click', (e: MouseEvent) => {
+        const b = (e.target as Element | null)?.closest<HTMLElement>('button');
+        if (!b) return;
+        const { color, grade, tip, reset, lines } = b.dataset;
+        if (lines) {
+          INK_SETTINGS.set(this.inkTool, 'lines', INK_SETTINGS.get(this.inkTool).lines === false);
+          this.buildInkPop();
+        }
+        if (color) INK_SETTINGS.set(this.inkTool, 'color', color);
+        if (grade) INK_SETTINGS.set('pencil', 'grade', grade);
+        if (tip) INK_SETTINGS.set(this.inkTool, 'tip', tip);
+        if (reset) INK_SETTINGS.reset(this.inkTool);
+        if (color || grade || tip || reset) this.buildInkPop();
+      });
+      pop.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') e.stopPropagation();
+      });
+    }
+    INK_SETTINGS.onChange(() => this.inkTools());
     this.inkTools();
   }
 
   /** Each tool in its ink. */
-  inkTools() {
+  inkTools(): void {
     for (const b of this.tools) {
-      const { tool } = b.dataset;
-      const kind = TOOL_KIND[tool] || 'eraser';
+      const tool = b.dataset.tool ?? '';
+      const kind: ToolKind = TOOL_KINDS[tool] || 'eraser';
       const name = this.inkName(tool);
       b.setAttribute('aria-label', name);
       b.title = `${name}: hold for its settings`;
-      drawTool(b.firstChild, kind, this.inkRgb(tool));
+      if (b.firstChild instanceof HTMLCanvasElement) drawTool(b.firstChild, kind, this.inkRgb(tool));
     }
     this.syncMini();
   }
 
-  inkRgb(tool) {
+  inkRgb(tool: string): Rgb {
     if (tool === 'eraser') return [0, 0, 0];
-    if (tool === 'pen') return inkSettings.penColor().rgb;
-    if (tool === 'pencil') return inkSettings.pencilColor().rgb || inkSettings.pencilGrade().rgb;
-    return hexRgb(inkSettings.markerColor(tool).ui);
+    if (tool === 'pen') return INK_SETTINGS.penColor().rgb;
+    if (tool === 'pencil') return INK_SETTINGS.pencilColor().rgb || INK_SETTINGS.pencilGrade().rgb;
+    return hexRgb(INK_SETTINGS.markerColor(tool).ui);
   }
 
-  inkName(tool) {
+  inkName(tool: string): string {
     if (tool === 'eraser') return NAMES.eraser;
-    if (tool === 'pen') return `${NAMES.pen}, ${inkSettings.penColor().name.toLowerCase()}`;
-    if (tool === 'pencil') return `${NAMES.pencil}, ${inkSettings.pencilColor().name.toLowerCase()}`;
-    return `${NAMES.marker}, ${inkSettings.markerColor(tool).name.toLowerCase()}`;
+    if (tool === 'pen') return `${NAMES.pen}, ${INK_SETTINGS.penColor().name.toLowerCase()}`;
+    if (tool === 'pencil') return `${NAMES.pencil}, ${INK_SETTINGS.pencilColor().name.toLowerCase()}`;
+    return `${NAMES.marker}, ${INK_SETTINGS.markerColor(tool).name.toLowerCase()}`;
   }
 
-  syncTools(tool) {
+  syncTools(tool: string | null): void {
     if (tool) this.body.dataset.tool = tool;
     else delete this.body.dataset.tool;
     for (const b of this.tools) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
@@ -104,13 +181,14 @@ export class InkUI {
   }
 
   /** The tool in hand, at the foot of the page while the tray is away. */
-  syncMini() {
+  syncMini(): void {
     const { tool } = this.body.dataset;
-    if (tool) drawTool($('tray-mini').firstChild, TOOL_KIND[tool] || 'eraser', this.inkRgb(tool));
+    const cv = $('tray-mini')?.firstChild;
+    if (tool && cv instanceof HTMLCanvasElement) drawTool(cv, TOOL_KINDS[tool] || 'eraser', this.inkRgb(tool));
   }
 
   /** Tap: take a tool up or put it back. With settings open, a tap on another tool shows that one's. */
-  toolTap(tool) {
+  toolTap(tool: string): void {
     const r = this.app.reader;
     if (this.popped && this.popped.id === 'ink-pop') {
       if (this.inkTool === tool) this.toggleInkPop(false);
@@ -123,14 +201,14 @@ export class InkUI {
   }
 
   /** Hold: take it up (if it isn't in hand) and open its settings. */
-  toolSettings(tool) {
+  toolSettings(tool: string): void {
     const r = this.app.reader;
     if (r.tool !== tool) r.setTool(tool);
     this.toggleInkPop(true, tool);
   }
 
   /** Once: the tool bobs, to say there is more to it. */
-  settingsHint() {
+  settingsHint(): void {
     try {
       if (localStorage.getItem('folio.hint.ink')) return;
       localStorage.setItem('folio.hint.ink', '1');
@@ -143,22 +221,23 @@ export class InkUI {
     setTimeout(() => b.classList.remove('pulse'), 2300);
   }
 
-  toggleInkPop(force, tool = this.inkTool) {
+  toggleInkPop(force?: boolean, tool = this.inkTool): void {
     if (force !== false && !tool) return;
     this.inkTool = tool;
     if (!this.pop('ink-pop', force, `rb-${tool}`)) return;
     this.buildInkPop();
   }
 
-  buildInkPop() {
+  buildInkPop(): void {
     const tool = this.inkTool;
-    const kind = TOOL_KIND[tool] || 'eraser';
-    const st = inkSettings.get(tool);
-    const rng = RANGES[kind];
-    const lead = inkSettings.pencilGrade();
-    const colours = kind === 'pen' ? PEN_COLORS : kind === 'pencil' ? PENCIL_COLORS : kind === 'marker' ? MARKER_COLORS : [];
+    const kind: ToolKind = TOOL_KINDS[tool] || 'eraser';
+    const st = INK_SETTINGS.get(tool);
+    const rng = TOOL_RANGES[kind];
+    const lead = INK_SETTINGS.pencilGrade();
+    const colours: readonly InkColor[] = kind === 'pen' ? PEN_LIST : kind === 'pencil' ? PENCIL_LIST : kind === 'marker' ? MARKER_LIST : [];
     const rgb = this.inkRgb(tool);
     const pop = $('ink-pop');
+    if (!pop) return;
     pop.setAttribute('aria-label', NAMES[kind]);
     const reset = `<button type="button" class="ib" data-reset="1" aria-label="As it came" title="As it came" style="min-width:40px;height:40px">${ICON.reset}</button>`;
     pop.innerHTML = [
@@ -169,43 +248,44 @@ export class InkUI {
             .join('')}${reset}</div>`
         : '',
       kind === 'pencil'
-        ? `<div class="leads" role="radiogroup" aria-label="Lead">${PENCIL_GRADES.map((g) => `<button type="button" role="radio" data-grade="${g.id}" aria-checked="${g.id === st.grade}" aria-label="${g.name}" title="${g.name}"><canvas></canvas>${g.id}</button>`).join('')}</div>`
+        ? `<div class="leads" role="radiogroup" aria-label="Lead">${GRADE_LIST.map((g) => `<button type="button" role="radio" data-grade="${g.id}" aria-checked="${g.id === st.grade}" aria-label="${g.name}" title="${g.name}"><canvas></canvas>${g.id}</button>`).join('')}</div>`
         : '',
       slider({ k: 'size', min: rng.size[0], max: rng.size[1], step: 0.05, value: st.size, name: 'Thickness', cls: 'wedge' }).replace(/<\/div>$/, kind === 'eraser' ? `${reset}</div>` : '</div>'),
-      rng.opacity ? slider({ k: 'opacity', min: rng.opacity[0], max: rng.opacity[1], step: 0.05, value: st.opacity, name: 'Strength', style: `--tr:linear-gradient(90deg,${css(rgb, 0.25)},${css(rgb)})` }) : '',
+      rng.opacity ? slider({ k: 'opacity', min: rng.opacity[0], max: rng.opacity[1], step: 0.05, value: st.opacity ?? rng.opacity[0], name: 'Strength', style: `--tr:linear-gradient(90deg,${css(rgb, 0.25)},${css(rgb)})` }) : '',
       kind !== 'eraser' ? slider({ k: 'pressure', min: 0, max: 1, step: 0.05, value: st.pressure, name: 'How much it follows your pressure', from: 'press' }) : '',
       kind !== 'eraser' ? slider({ k: 'smooth', min: 0, max: 1, step: 0.05, value: st.smooth, name: 'Steadiness', from: 'steady' }) : '',
       kind === 'marker'
         ? `<div class="line"><div class="seg" role="radiogroup" aria-label="Tip" style="width:112px"><button type="button" role="radio" data-tip="chisel" aria-label="Chisel tip" title="Chisel tip">${ICON.chisel}</button><button type="button" role="radio" data-tip="round" aria-label="Round tip" title="Round tip">${ICON.round}</button></div><button type="button" class="ib toggle" data-lines="1" aria-pressed="${st.lines !== false}" aria-label="Keep to the lines of text" title="Keep to the lines of text">${ICON.lines}</button></div>`
         : '',
     ].join('');
-    choose(pop, 'tip', st.tip);
+    choose(pop, 'tip', st.tip ?? '');
     // each lead, as it writes
-    const grade = st.grade;
-    for (const b of pop.querySelectorAll('[data-grade]')) {
-      const was = inkSettings.v.pencil.grade;
-      inkSettings.v.pencil.grade = b.dataset.grade;
-      this.scribble(b.firstChild, 'pencil', 0.5);
-      inkSettings.v.pencil.grade = was ?? grade;
+    const grade = st.grade ?? '';
+    for (const b of pop.querySelectorAll<HTMLElement>('[data-grade]')) {
+      const was = INK_SETTINGS.v.pencil.grade;
+      INK_SETTINGS.v.pencil.grade = b.dataset.grade ?? '';
+      if (b.firstChild instanceof HTMLCanvasElement) this.scribble(b.firstChild, 'pencil', 0.5);
+      INK_SETTINGS.v.pencil.grade = was ?? grade;
     }
     this.drawInkPreview();
     this.placePop();
   }
 
-  drawInkPreview() {
+  drawInkPreview(): void {
     const cv = $('ip-preview');
-    if (cv) this.scribble(cv, this.inkTool, 0.42, true);
+    if (cv instanceof HTMLCanvasElement) this.scribble(cv, this.inkTool, 0.42, true);
   }
 
   /** A line of a tool on a scrap of paper, about as large as it will be on the page (which is `share` of the screen wide). */
-  scribble(cv, tool, share, print = false) {
+  scribble(cv: HTMLCanvasElement, tool: string, share: number, print = false): void {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = (cv.width = Math.round((cv.clientWidth || 300) * dpr));
     const H = (cv.height = Math.round((cv.clientHeight || 40) * dpr));
     const x = cv.getContext('2d');
+    if (!x) return;
     x.fillStyle = '#eeedea';
     x.fillRect(0, 0, W, H);
-    const kind = TOOL_KIND[tool] || 'eraser';
+    const kind: ToolKind = TOOL_KINDS[tool] || 'eraser';
     const page = Math.min(700, window.innerWidth * share) * dpr;
     const lh = 0.0118 * page * 1.62;
     if (print) {
@@ -221,20 +301,20 @@ export class InkUI {
       x.fillStyle = 'rgba(255,255,255,0.72)';
       x.lineWidth = 1.5 * dpr;
       x.beginPath();
-      x.arc(W / 2, H / 2, Math.min(H * 0.46, 0.018 * inkSettings.get('eraser').size * page), 0, Math.PI * 2);
+      x.arc(W / 2, H / 2, Math.min(H * 0.46, 0.018 * INK_SETTINGS.get('eraser').size * page), 0, Math.PI * 2);
       x.fill();
       x.stroke();
       return;
     }
-    const s = makeStroke(tool);
-    const sens = inkSettings.get(tool).pressure;
+    const s = makeStroke(tool) as { pts: number[]; wf: number[]; gf?: number[] };
+    const sens = INK_SETTINGS.get(tool).pressure;
     const turns = print ? 3.2 : 5;
     for (let i = 0; i <= 110; i++) {
       const t = i / 110;
       const px = W * (0.07 + 0.86 * t);
       const py = kind === 'marker' ? H / 2 + Math.sin(t * 7) * lh * 0.05 : H * (0.5 + 0.25 * Math.sin(t * Math.PI * turns));
       // as a Pencil writes: light in, firm through the middle, lifting off
-      const f = pointFactors(tool, 0.06 + 0.5 * Math.sin(Math.PI * clamp(t * 1.15, 0, 1)), sens);
+      const f = pointFactors(tool, 0.06 + 0.5 * Math.sin(Math.PI * clamp(t * 1.15, 0, 1)), sens) as { wf: number; gf: number };
       s.pts.push(px / page, py / page);
       s.wf.push(f.wf);
       if (s.gf) s.gf.push(f.gf);
