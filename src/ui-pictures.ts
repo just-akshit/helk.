@@ -6,21 +6,49 @@ import { bindingKind } from './binding.js';
 import { bookDims } from './book3d.js';
 import { coverArt, spineArt } from './stamping.js';
 import * as store from './store.js';
+import type { BookMeta } from './types.ts';
 
-const at = (name) => new URL(`../assets/ui/${name}.webp`, import.meta.url).href;
+interface ToolSheet {
+  readonly px: Uint8ClampedArray;
+  readonly W: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface StampTexture {
+  readonly image: {
+    readonly data: ArrayBufferView;
+    readonly width: number;
+    readonly height: number;
+  };
+  dispose(): void;
+}
+
+interface BookLook {
+  readonly coverMode?: string;
+  readonly [key: string]: unknown;
+}
+
+interface PicturesApp {
+  paperFor(meta: BookMeta): { readonly calRel: number };
+}
+
+type Rgb = readonly [number, number, number];
+
+const at = (name: string): string => new URL(`../assets/ui/${name}.webp`, import.meta.url).href;
 
 /** One picture of a strip of `n`, as a style. */
 // (over: a little larger than its place, so that nothing of its neighbours shows at the edge)
-export const tile = (name, k, n, over = 0) => {
+export const tile = (name: string, k: number, n: number, over = 0): string => {
   const z = 1 + 2 * over;
   return `background-image:url(${at(name)});background-size:${+(n * z * 100).toFixed(2)}% ${+(z * 100).toFixed(2)}%;background-position:${n > 1 ? (((k * z + over) / (n * z - 1)) * 100).toFixed(3) : 50}% ${over ? 50 : 0}%`;
 };
-export const LIGHT_TILES = ['candle', 'oil', 'desk', 'fire', 'sun', 'rain'];
-export const BOARD_TILES = ['none', 'painted', 'oak', 'glass'];
-export const FACE_TILES = ['garamond', 'source', 'basker', 'termes', 'modern', 'fell', 'noto', 'inter', 'jost', 'courier'];
-export const SKIN_TILES = ['papyrus', 'parchment', 'bamboo', 'letter', 'indigo'];
+export const LIGHT_TILES: readonly string[] = ['candle', 'oil', 'desk', 'fire', 'sun', 'rain'];
+export const BOARD_TILES: readonly string[] = ['none', 'painted', 'oak', 'glass'];
+export const FACE_TILES: readonly string[] = ['garamond', 'source', 'basker', 'termes', 'modern', 'fell', 'noto', 'inter', 'jost', 'courier'];
+export const SKIN_TILES: readonly string[] = ['papyrus', 'parchment', 'bamboo', 'letter', 'indigo'];
 
-function load(name) {
+function load(name: string): Promise<HTMLImageElement> {
   return new Promise((ok, no) => {
     const im = new Image();
     im.onload = () => ok(im);
@@ -32,17 +60,18 @@ function load(name) {
 // ------------------------------------------------------------------ the tools
 // Each stands in the picture twice: above as it is with its coloured parts black, below how much light those parts give
 // back in white. What colour they have is worked out between the two, in light, not in screen values.
-const TOOLS = ['pen', 'pencil', 'marker', 'eraser'];
+const TOOLS = ['pen', 'pencil', 'marker', 'eraser'] as const;
 const LIN = Float32Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : Math.pow((i / 255 + 0.055) / 1.055, 2.4)));
-const enc = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.min(1, v), 1 / 2.4) - 0.055);
-let sheet = null;
+const enc = (v: number): number => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(Math.min(1, v), 1 / 2.4) - 0.055);
+let sheet: Promise<ToolSheet> | null = null;
 
-function toolSheet() {
+function toolSheet(): Promise<ToolSheet> {
   sheet ??= load('tray').then((im) => {
     const c = document.createElement('canvas');
     c.width = im.width;
     c.height = im.height;
     const x = c.getContext('2d', { willReadFrequently: true });
+    if (!x) throw new Error('2d context unavailable');
     x.drawImage(im, 0, 0);
     return { px: x.getImageData(0, 0, c.width, c.height).data, W: c.width, w: c.width / TOOLS.length, h: c.height / 2 };
   });
@@ -50,7 +79,7 @@ function toolSheet() {
 }
 
 /** Draw a tool ('pen', 'pencil', 'marker', 'eraser') into a canvas, in an ink's colour [r, g, b]. */
-export async function drawTool(canvas, kind, rgb = [0, 0, 0]) {
+export async function drawTool(canvas: HTMLCanvasElement, kind: string, rgb: Rgb = [0, 0, 0]): Promise<void> {
   const key = kind + rgb;
   if (canvas.dataset.key === key) return;
   canvas.dataset.key = key;
@@ -59,9 +88,10 @@ export async function drawTool(canvas, kind, rgb = [0, 0, 0]) {
   canvas.width = S.w;
   canvas.height = S.h;
   const x = canvas.getContext('2d');
+  if (!x) return;
   const out = x.createImageData(S.w, S.h);
   const ink = rgb.map((v) => LIN[v]);
-  const x0 = TOOLS.indexOf(kind) * S.w;
+  const x0 = (TOOLS as readonly string[]).indexOf(kind) * S.w;
   for (let r = 0; r < S.h; r++)
     for (let c = 0; c < S.w; c++) {
       const i = 4 * (r * S.W + x0 + c);
@@ -74,20 +104,21 @@ export async function drawTool(canvas, kind, rgb = [0, 0, 0]) {
 }
 
 // ------------------------------------------------------------------ a book's cover and spine
-let grain = null;
+let grain: Promise<HTMLImageElement | null> | null = null;
 
 /** What stamping.js made (rows from the bottom up), on its cloth, `h` CSS pixels high. */
-async function bound(tex, look, h, cmW, cmH) {
+async function bound(tex: StampTexture, look: BookLook, h: number, cmW: number, cmH: number): Promise<HTMLCanvasElement> {
   const { data, width, height } = tex.image;
   const art = document.createElement('canvas');
   art.width = width;
   art.height = height;
-  const row = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.length).slice(), width, height);
+  const row = new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength).slice(), width, height);
   for (let i = 3; i < row.data.length; i += 4) row.data[i] = 255;
-  art.getContext('2d').putImageData(row, 0, 0);
+  art.getContext('2d')?.putImageData(row, 0, 0);
   tex.dispose();
   const c = blank(h, cmW / cmH);
   const x = c.getContext('2d');
+  if (!x) return c;
   x.save();
   x.scale(1, -1);
   x.imageSmoothingQuality = 'high';
@@ -105,7 +136,7 @@ async function bound(tex, look, h, cmW, cmH) {
   return c;
 }
 
-function blank(h, aspect) {
+function blank(h: number, aspect: number): HTMLCanvasElement {
   const dpr = Math.min(3, window.devicePixelRatio || 1);
   const c = document.createElement('canvas');
   c.height = Math.round(h * dpr);
@@ -115,10 +146,18 @@ function blank(h, aspect) {
   return c;
 }
 
-const dimsOf = (app, meta) => bookDims(meta.pages, meta.aspect, app.paperFor(meta).calRel);
+interface BookDimensions {
+  readonly Wc: number;
+  readonly Hc: number;
+  readonly T: number;
+  readonly arc: number;
+}
+
+const dimsOf = (app: PicturesApp, meta: BookMeta): BookDimensions =>
+  bookDims(meta.pages, meta.aspect, app.paperFor(meta).calRel) as unknown as BookDimensions;
 
 /** A book's front cover as `look` binds it. */
-export async function coverPic(app, meta, look, h) {
+export async function coverPic(app: PicturesApp, meta: BookMeta, look: BookLook, h: number): Promise<HTMLCanvasElement> {
   const d = dimsOf(app, meta);
   if (look.coverMode === 'image' || look.coverMode === 'own') {
     const blob = await (look.coverMode === 'own' ? store.getOwnCover(meta.id) : store.getCover(meta.id)).catch(() => null);
@@ -127,23 +166,25 @@ export async function coverPic(app, meta, look, h) {
       const c = blank(h, d.Wc / d.Hc);
       const s = Math.max(c.width / im.width, c.height / im.height);
       const x = c.getContext('2d');
-      x.imageSmoothingQuality = 'high';
-      x.drawImage(im, (c.width - im.width * s) / 2, (c.height - im.height * s) / 2, im.width * s, im.height * s);
+      if (x) {
+        x.imageSmoothingQuality = 'high';
+        x.drawImage(im, (c.width - im.width * s) / 2, (c.height - im.height * s) / 2, im.width * s, im.height * s);
+      }
       im.close();
       return c;
     }
   }
-  return bound(coverArt(meta, look, d.Wc, d.Hc, 1, 26), look, h, d.Wc, d.Hc);
+  return bound(coverArt(meta, look, d.Wc, d.Hc, 1, 26) as unknown as StampTexture, look, h, d.Wc, d.Hc);
 }
 
 /** Its spine. */
-export async function spinePic(app, meta, look, h) {
+export async function spinePic(app: PicturesApp, meta: BookMeta, look: BookLook, h: number): Promise<HTMLCanvasElement> {
   const d = dimsOf(app, meta);
-  return bound(spineArt(meta, look, d.arc, d.Hc, d.T + 0.35, 1, 26), look, h, d.arc, d.Hc);
+  return bound(spineArt(meta, look, d.arc, d.Hc, d.T + 0.35, 1, 26) as unknown as StampTexture, look, h, d.arc, d.Hc);
 }
 
 /** How thick and how tall a book is, in the pixels of a list's row. */
-export function spineSize(app, meta) {
+export function spineSize(app: PicturesApp, meta: BookMeta): { w: string; h: string } {
   const d = dimsOf(app, meta);
   return { w: Math.max(4, Math.min(22, d.T * 4.2)).toFixed(1), h: Math.max(20, Math.min(44, d.Hc * 1.72)).toFixed(1) };
 }

@@ -11,7 +11,7 @@ import { CLOTHS, CLOTH_NAMES } from './textures.js';
 import { flagsOf } from './markers.js';
 import { Numbers, fold } from './text.js';
 import { $, books, choose, esc, field, fill, slider, typing } from './ui-common.ts';
-import { SKIN_TILES, coverPic, spinePic, spineSize, tile } from './ui-pictures.js';
+import { SKIN_TILES, coverPic, spinePic, spineSize, tile } from './ui-pictures.ts';
 
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(n > 1e7 ? 0 : 1)} MB` : `${Math.max(1, Math.round((n || 0) / 1e3))} KB`);
 const byTitle = (a, b) => (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base', numeric: true });
