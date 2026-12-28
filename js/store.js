@@ -192,13 +192,18 @@ export async function deleteBook(id) {
     // Soft-delete notes as tombstones and enqueue for sync so deleted books' notes won't resurrect.
     const n = t.objectStore('notes');
     const o = t.objectStore('outbox');
+    let tombstoned = 0;
     for (const note of notes) {
       if (!note.deleted) {
         n.put({ ...note, body: '', deleted: true, updatedAt: now });
         o.add({ kind: 'note', id: note.id, payload: null, deleted: true, updatedAt: now });
+        tombstoned++;
       }
     }
-  }).then(() => notifyOutbox());
+    return tombstoned;
+  }).then((tombstoned) => {
+    if (tombstoned > 0) notifyOutbox();
+  });
 }
 
 export async function getMarks(bookId) {

@@ -73,7 +73,10 @@ export function initSync(store: StoreBridge): SyncClient | null {
         };
         await store.putNote({ ...base, body: '', deleted: true, updatedAt: rec.updatedAt }, { fromSync: true });
       } else if (rec.payload && typeof rec.payload === 'object') {
-        await store.putNote(rec.payload as Note, { fromSync: true });
+        await store.putNote(
+          { ...(rec.payload as Note), id: rec.id, updatedAt: rec.updatedAt, deleted: false },
+          { fromSync: true },
+        );
       }
     }
   };

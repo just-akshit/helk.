@@ -4,12 +4,28 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { createServer } from 'node:net';
 import { SyncClient, sha256Hex } from './sync.ts';
 import type { SyncRecord } from './types.ts';
 
-const PORT = 18089;
-const BASE_URL = `http://127.0.0.1:${PORT}`;
 const TOKEN = 'e2e-secret';
+
+function getFreePort(): Promise<number> {
+  return new Promise((ok, fail) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on('error', fail);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close(() => fail(new Error('failed to allocate free port')));
+        return;
+      }
+      const { port } = addr;
+      srv.close((err) => (err ? fail(err) : ok(port)));
+    });
+  });
+}
 
 async function waitForHealth(url: string, timeoutMs = 15_000): Promise<void> {
   const end = Date.now() + timeoutMs;
@@ -36,11 +52,13 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
   });
   assert.equal(built.status, 0, `go build failed: ${built.stderr?.toString()}`);
 
+  const port = await getFreePort();
+  const BASE_URL = `http://127.0.0.1:${port}`;
   const proc = spawn(binPath, [], {
     cwd: resolve('server'),
     env: {
       ...process.env,
-      PORT: String(PORT),
+      PORT: String(port),
       DATA_DIR: dataDir,
       HELK_AUTH_TOKEN: TOKEN,
       HELK_CORS_ORIGINS: 'http://localhost:5173',
@@ -121,8 +139,10 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
     const downloaded = new Uint8Array(await (await iphone.downloadBlob(hash)).arrayBuffer());
     assert.deepEqual(downloaded, bytes);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => proc.once('exit', r));
+    if (proc.exitCode === null) {
+      proc.kill('SIGTERM');
+      await new Promise((r) => proc.once('exit', r));
+    }
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
