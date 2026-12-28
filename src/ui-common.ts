@@ -1,5 +1,5 @@
 // Small things every part of the interface uses.
-import { ICON } from './icons.js';
+import { ICON } from './icons.ts';
 
 const ICONS = ICON as Record<string, string>;
 const ESC_MAP: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

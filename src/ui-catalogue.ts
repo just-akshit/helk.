@@ -1,6 +1,6 @@
 // The catalogue: free libraries searched from inside Folio (catalogue.js). A tap on a text brings it onto the shelf; one that is
 // there already is opened.
-import { ICON } from './icons.js';
+import { ICON } from './icons.ts';
 import { $, esc, field, typing } from './ui-common.ts';
 import type { BookMeta } from './types.ts';
 

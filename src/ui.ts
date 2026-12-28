@@ -2,7 +2,7 @@
 // panel with every book, one book, a shelf or the settings (ui-panel.ts), an open book's search, contents and notes
 // (ui-book.ts), how a book made from a text is set (ui-type.ts). Its pictures: ui-pictures.ts.
 
-import { ICON, setIcon, nameIt } from './icons.js';
+import { ICON, setIcon, nameIt } from './icons.ts';
 import { clamp } from './anim.js';
 import { pageOf } from './leaves.js';
 import { $, books, esc, fill, typing } from './ui-common.ts';

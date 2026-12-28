@@ -1,6 +1,6 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
-import { ICON, nameIt } from './icons.js';
+import { ICON, nameIt } from './icons.ts';
 import { loadShelves, saveShelves, sectionsOf } from './arrange.js';
 import { fromOf, pageOf, readTo } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';

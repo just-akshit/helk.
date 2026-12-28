@@ -1,5 +1,5 @@
 // The tools in the tray, and what can be set about the one in hand: shown on a scrap of printed paper, in its own ink.
-import { ICON } from './icons.js';
+import { ICON } from './icons.ts';
 import { clamp } from './anim.js';
 import { inkSettings, PEN_COLORS, MARKER_COLORS, PENCIL_COLORS, PENCIL_GRADES, RANGES, TOOL_KIND, makeStroke, drawStroke, pointFactors } from './ink.js';
 import { $, choose, fill, slider } from './ui-common.ts';
