@@ -13,7 +13,7 @@ import { greekHead, greekNames } from './greeknames.ts';
 import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
 import { breakLines, fill, FORCED, NEVER } from './lines.js';
 import { Pdf } from './pdf.js';
-import { RTL, goesRight, leftward } from './rtl.js';
+import { RTL, goesRight, leftward } from './rtl.ts';
 import { bar, ornament, rule } from './ornaments.ts';
 
 const MM = 72 / 25.4;

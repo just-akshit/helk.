@@ -3,7 +3,7 @@
 // spreads on paper, and no two letters are alike, is seen to when a page is drawn, as for any PDF: press.js.)
 
 import { greekNumber } from './letters.ts';
-import { OURS, RTL, goesRight, seen } from './rtl.js';
+import { OURS, RTL, goesRight, seen } from './rtl.ts';
 const dec = new TextDecoder();
 
 export async function inflate(bytes, how = 'gzip') {
