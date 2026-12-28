@@ -77,7 +77,7 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
     const iphone = new SyncClient(BASE_URL, 'iphone-1', { token: TOKEN });
     assert.equal(await mac.health(), true);
 
-    // 2. Push -> pull -> update -> tombstone across two devices.
+    // 2. Push -> pull -> update -> tombstone across two devices (notes + book/shelf/progress/bookmark).
     const now = Date.now();
     const received: SyncRecord[] = [];
     let iphoneCursor = 0;
@@ -85,13 +85,17 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
     const r1 = await mac.syncOnce({
       getOutbox: async () => [
         { seq: 1, kind: 'note', id: 'note-1', payload: { body: 'First' }, deleted: false, updatedAt: now },
+        { seq: 2, kind: 'shelf', id: 'shelf-1', payload: { id: 'shelf-1', name: 'Classics', order: 0 }, deleted: false, updatedAt: now },
+        { seq: 3, kind: 'book', id: 'book-1', payload: { id: 'book-1', title: 'Odyssey', pages: 320, aspect: 0.7, size: 1234, fileName: 'odyssey.pdf', addedAt: now, shelf: 'shelf-1' }, deleted: false, updatedAt: now },
+        { seq: 4, kind: 'progress', id: 'book-1', payload: { spread: 14, openedAt: now }, deleted: false, updatedAt: now + 5 },
+        { seq: 5, kind: 'bookmark', id: 'book-1', payload: { bookmarks: [7, 14], flagNames: { '7': 'Sirens' } }, deleted: false, updatedAt: now + 6 },
       ],
       clearOutbox: async () => {},
       applyRemote: async () => {},
       getCursor: () => 0,
       setCursor: () => {},
     });
-    assert.equal(r1.pushed, 1);
+    assert.equal(r1.pushed, 5);
 
     const p1 = await iphone.syncOnce({
       getOutbox: async () => [],
@@ -104,13 +108,18 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
         iphoneCursor = s;
       },
     });
-    assert.equal(p1.pulled, 1);
+    assert.equal(p1.pulled, 5);
     assert.equal((received[0].payload as { body: string }).body, 'First');
+    assert.equal(received.find((c) => c.kind === 'shelf')?.id, 'shelf-1');
+    assert.equal((received.find((c) => c.kind === 'book')?.payload as { title: string }).title, 'Odyssey');
+    assert.equal((received.find((c) => c.kind === 'progress')?.payload as { spread: number }).spread, 14);
+    assert.deepEqual((received.find((c) => c.kind === 'bookmark')?.payload as { bookmarks: number[] }).bookmarks, [7, 14]);
 
-    // Update then tombstone from iPhone.
+    // Update then tombstone note + tombstone book from iPhone.
     await iphone.push([
       { kind: 'note', id: 'note-1', payload: { body: 'Updated' }, deleted: false, updatedAt: now + 10, deviceId: 'iphone-1' },
       { kind: 'note', id: 'note-1', payload: null, deleted: true, updatedAt: now + 20, deviceId: 'iphone-1' },
+      { kind: 'book', id: 'book-1', payload: null, deleted: true, updatedAt: now + 25, deviceId: 'iphone-1' },
     ]);
 
     const macUpdates: SyncRecord[] = [];
@@ -120,12 +129,16 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
       applyRemote: async (changes) => {
         macUpdates.push(...changes);
       },
-      getCursor: () => 1,
+      getCursor: () => 5,
       setCursor: () => {},
     });
-    assert.equal(macUpdates.length, 1);
-    assert.equal(macUpdates[0].deleted, true);
-    assert.equal(macUpdates[0].payload, null);
+    assert.equal(macUpdates.length, 2);
+    const noteTombs = macUpdates.find((c) => c.kind === 'note');
+    const bookTombs = macUpdates.find((c) => c.kind === 'book');
+    assert.equal(noteTombs?.deleted, true);
+    assert.equal(noteTombs?.payload, null);
+    assert.equal(bookTombs?.deleted, true);
+    assert.equal(bookTombs?.payload, null);
 
     // 3. Blob upload -> HEAD dedup -> GET download.
     const bytes = new TextEncoder().encode('%PDF-1.4 e2e test book');
