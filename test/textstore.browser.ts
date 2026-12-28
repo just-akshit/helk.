@@ -1,4 +1,4 @@
-// Run through Vite in a browser: import('/test/textstore.browser.ts').then(m => m.checkTextstore()).
+// Run only in the dedicated Vite test document: /test/textstore.browser.html.
 // Only synthetic records are removed; no database or library is deleted.
 import * as cache from '../src/textstore.ts';
 
@@ -14,6 +14,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 }
 
 export async function checkTextstore(): Promise<string[]> {
+  check(location.pathname.endsWith('/test/textstore.browser.html') && !('folio' in window), 'Use the dedicated cache test document, never the app page');
   const id = `helk-textcache-test-${crypto.randomUUID()}`;
   const neighbor = `${id}-neighbor`;
   const results: string[] = [];
