@@ -48,7 +48,7 @@ import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscor
 import { isMarkdown, readMd } from './md.ts';
 import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from './plays.js';
 import { counted, fromReferences, isNotes } from './prose.js';
-export { decodeText, noText } from './letterset.js';
+export { decodeText, noText } from './letterset.ts';
 
 const WORDS = {
   en: 'the and of that was with his for not which they have from',

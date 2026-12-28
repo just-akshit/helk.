@@ -11,14 +11,14 @@ const KANA = /[\u3040-\u30ff]/g;
 const HANGUL = /[\uac00-\ud7a3]/g;
 const LATIN = 'éèêëàâçùûîïôäöüßáíóúñæœøåãõì’“”–—«»…°§';
 
-const share = (s, set) => {
+const share = (s: string, set: string) => {
   let n = 0;
   for (const c of s) if (set.includes(c)) n++;
   return n / Math.max(1, s.length);
 };
 
 /** A file that is no text: a picture, a program, a packed file. */
-export function noText(bytes) {
+export function noText(bytes: Uint8Array<ArrayBuffer>) {
   const b = bytes.subarray(0, 4096);
   const head = String.fromCharCode(...b.subarray(0, 8));
   if (/^(?:\xff\xd8\xff|\x89PNG|GIF8|%PDF|PK\x03\x04|\x7fELF|MZ|Rar!|\x1f\x8b|ID3|RIFF|\xd0\xcf\x11\xe0)/.test(head)) return true;
@@ -32,7 +32,7 @@ export function noText(bytes) {
 }
 
 /** UTF-16 without its mark: every other byte is nought. */
-function wide(b) {
+function wide(b: Uint8Array<ArrayBuffer>) {
   let [even, odd] = [0, 0];
   for (let i = 0; i < b.length; i++) if (!b[i]) i % 2 ? odd++ : even++;
   const n = b.length / 2;
@@ -41,7 +41,7 @@ function wide(b) {
   return null;
 }
 
-export function decodeText(bytes) {
+export function decodeText(bytes: Uint8Array<ArrayBuffer>) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
   const two = wide(bytes.subarray(0, 4096));
@@ -60,7 +60,7 @@ export function decodeText(bytes) {
   let from = 0;
   while (from < bytes.length && bytes[from] < 128) from++;
   const bit = bytes.subarray(Math.max(0, from - 200), from + 60000);
-  let best = ['windows-1252', 0.02];
+  let best: [string, number] = ['windows-1252', 0.02];
   for (const name of ['windows-1252', 'macintosh', 'windows-1250', 'iso-8859-2', 'windows-1254', 'windows-1251', 'koi8-r', 'ibm866', 'iso-8859-5', 'windows-1253', 'big5', 'gb18030', 'shift_jis', 'euc-jp', 'euc-kr']) {
     let t;
     try {

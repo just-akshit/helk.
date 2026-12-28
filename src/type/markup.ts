@@ -1,7 +1,7 @@
 // An EPUB's files: out of their zip, and its XHTML and CSS read into a plain tree. Of its own, not the browser's, so that a
 // whole book can be read away from the page, in a worker.
 
-import { decodeText } from './letterset.js';
+import { decodeText } from './letterset.ts';
 
 export interface MarkupText {
   t: string;
