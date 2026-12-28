@@ -3,6 +3,8 @@ import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
   base: './',
+  // Only expose VITE_* vars to client bundles (never secrets/tokens/passphrases).
+  envPrefix: 'VITE_',
   resolve: {
     alias: {
       three: fileURLToPath(new URL('./vendor/three/three.module.min.js', import.meta.url)),
