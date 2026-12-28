@@ -14,7 +14,7 @@ import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } 
 import { breakLines, fill, FORCED, NEVER } from './lines.js';
 import { Pdf } from './pdf.js';
 import { RTL, goesRight, leftward } from './rtl.js';
-import { bar, ornament, rule } from './ornaments.js';
+import { bar, ornament, rule } from './ornaments.ts';
 
 const MM = 72 / 25.4;
 const HAN = /[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]|[\ud840-\ud888][\udc00-\udfff]/;
