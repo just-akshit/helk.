@@ -226,7 +226,7 @@ export class Reader {
     });
     Promise.all([store.getFile(this.meta.id), known])
       .then(([blob]) => {
-        if (!blob) throw new Error('The PDF file for this book is missing.');
+        if (!blob) throw new Error('This book file is not downloaded yet (sync blobs arrive in the next update).');
         return Promise.all([blob.arrayBuffer().then((buf) => openBookPdf(buf, this.meta)), Painter.hire(blob, this.meta)]);
       })
       .then(([doc, painter]) => {
@@ -256,7 +256,7 @@ export class Reader {
       });
 
     this.meta.openedAt = Date.now();
-    store.putBook(this.meta).catch(() => {});
+    store.putBook(this.meta, { syncKind: 'progress' }).catch(() => {});
     app.ui.setReading(true, this);
     this.updateBar();
     app.invalidate();
@@ -1019,7 +1019,7 @@ export class Reader {
     if (page) this.meta.near = { page, u: +spot.u.toFixed(4), v: +spot.v.toFixed(4), cm: +spot.cm.toFixed(3) };
     else delete this.meta.near;
     this.meta.openedAt = Date.now();
-    store.putBook(this.meta).catch(() => {});
+    store.putBook(this.meta, { syncKind: 'progress' }).catch(() => {});
   }
 
 
@@ -1117,7 +1117,7 @@ export class Reader {
       if (this.meta.flagNames) delete this.meta.flagNames[this.s];
     } else b.add(this.s);
     this.meta.bookmarks = [...b].sort((a, c) => a - c);
-    store.putBook(this.meta).catch(() => {});
+    store.putBook(this.meta, { syncKind: 'bookmark' }).catch(() => {});
     this.syncFlags();
     this.updateBar();
   }

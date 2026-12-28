@@ -95,28 +95,119 @@ export const goneBooks = () => allBooks().then((all) => all.filter((m) => m.gone
 // (`commit`: written even if the app is closed the next moment)
 const commit = (t) => t.commit && t.commit();
 
-export function putBook(book) {
-  return tx(['books'], 'readwrite', (t) => {
+const bookSyncPayload = (book) => {
+  const {
+    spread, openedAt, side, back, near,
+    bookmarks, flagNames,
+    progressUpdatedAt, progressDeviceId,
+    bookmarksUpdatedAt, bookmarksDeviceId,
+    updatedAt, deviceId,
+    ...meta
+  } = book;
+  return meta;
+};
+
+export function getBook(id) {
+  return tx(['books'], 'readonly', (t) => reqP(t.objectStore('books').get(id)));
+}
+
+export function putBook(book, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  const syncKind = opts.syncKind || 'book';
+  const now = Date.now();
+  const stores = fromSync ? ['books'] : ['books', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
+    if (!fromSync) {
+      if (syncKind === 'progress') {
+        book.progressUpdatedAt = now;
+        t.objectStore('outbox').add({
+          kind: 'progress',
+          id: book.id,
+          payload: {
+            spread: book.spread ?? 0,
+            openedAt: book.openedAt ?? now,
+            ...(book.side !== undefined ? { side: book.side } : {}),
+            ...(book.back !== undefined ? { back: book.back } : {}),
+            ...(book.near !== undefined ? { near: book.near } : {}),
+          },
+          deleted: false,
+          updatedAt: now,
+        });
+      } else if (syncKind === 'bookmark') {
+        book.bookmarksUpdatedAt = now;
+        t.objectStore('outbox').add({
+          kind: 'bookmark',
+          id: book.id,
+          payload: { bookmarks: book.bookmarks || [], flagNames: book.flagNames || {} },
+          deleted: false,
+          updatedAt: now,
+        });
+      } else {
+        book.updatedAt = now;
+        t.objectStore('outbox').add({
+          kind: 'book',
+          id: book.id,
+          payload: book.gone ? null : bookSyncPayload(book),
+          deleted: !!book.gone,
+          updatedAt: now,
+        });
+      }
+    }
     t.objectStore('books').put(book);
     commit(t);
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
 /** Save several books in one transaction. */
-export function putBooks(books) {
+export function putBooks(books, opts = {}) {
   if (!books.length) return Promise.resolve();
-  return tx(['books'], 'readwrite', (t) => {
+  const fromSync = !!opts.fromSync;
+  const now = Date.now();
+  const stores = fromSync ? ['books'] : ['books', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
     const s = t.objectStore('books');
-    for (const b of books) s.put(b);
+    const o = fromSync ? null : t.objectStore('outbox');
+    for (const b of books) {
+      if (!fromSync) {
+        b.updatedAt = now;
+        o.add({
+          kind: 'book',
+          id: b.id,
+          payload: b.gone ? null : bookSyncPayload(b),
+          deleted: !!b.gone,
+          updatedAt: now,
+        });
+      }
+      s.put(b);
+    }
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
 /** made: { src, srcName, map }, for a book made here. */
-export async function addBook(book, fileBlob, coverBlob, made = null) {
-  return tx(['books', 'files', 'covers'], 'readwrite', (t) => {
+export async function addBook(book, fileBlob, coverBlob, made = null, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  const now = Date.now();
+  const stores = fromSync ? ['books', 'files', 'covers'] : ['books', 'files', 'covers', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
+    if (!fromSync) {
+      book.updatedAt = now;
+      t.objectStore('outbox').add({
+        kind: 'book',
+        id: book.id,
+        payload: bookSyncPayload(book),
+        deleted: false,
+        updatedAt: now,
+      });
+    }
     t.objectStore('books').put(book);
     t.objectStore('files').put({ id: book.id, blob: fileBlob, ...(made || {}) });
     if (coverBlob) t.objectStore('covers').put({ id: book.id, blob: coverBlob });
+  }).then(() => {
+    if (!fromSync) notifyOutbox();
   });
 }
 
@@ -174,7 +265,8 @@ export function putOwnCover(id, blob) {
   });
 }
 
-export async function deleteBook(id) {
+export async function deleteBook(id, opts = {}) {
+  const fromSync = !!opts.fromSync;
   drop(id);
   dropText(id);
   const [keys, notes] = await Promise.all([
@@ -182,27 +274,31 @@ export async function deleteBook(id) {
     tx(['notes'], 'readonly', (t) => reqP(t.objectStore('notes').index('bookId').getAll(IDBKeyRange.only(id)))),
   ]);
   const now = Date.now();
-  return tx(['books', 'files', 'covers', 'marks', 'notes', 'outbox'], 'readwrite', (t) => {
+  const stores = fromSync ? ['books', 'files', 'covers', 'marks', 'notes'] : ['books', 'files', 'covers', 'marks', 'notes', 'outbox'];
+  return tx(stores, 'readwrite', (t) => {
     t.objectStore('books').delete(id);
     t.objectStore('files').delete(id);
     t.objectStore('covers').delete(id);
     t.objectStore('covers').delete(`${id}|own`);
     const m = t.objectStore('marks');
     for (const k of keys) m.delete(k);
-    // Soft-delete notes as tombstones and enqueue for sync so deleted books' notes won't resurrect.
+    // Soft-delete notes as tombstones (and enqueue book + note tombstones when local).
     const n = t.objectStore('notes');
-    const o = t.objectStore('outbox');
-    let tombstoned = 0;
+    const o = fromSync ? null : t.objectStore('outbox');
+    if (o) o.add({ kind: 'book', id, payload: null, deleted: true, updatedAt: now });
+    let enqueued = o ? 1 : 0;
     for (const note of notes) {
       if (!note.deleted) {
         n.put({ ...note, body: '', deleted: true, updatedAt: now });
-        o.add({ kind: 'note', id: note.id, payload: null, deleted: true, updatedAt: now });
-        tombstoned++;
+        if (o) {
+          o.add({ kind: 'note', id: note.id, payload: null, deleted: true, updatedAt: now });
+          enqueued++;
+        }
       }
     }
-    return tombstoned;
-  }).then((tombstoned) => {
-    if (tombstoned > 0) notifyOutbox();
+    return enqueued;
+  }).then((enqueued) => {
+    if (enqueued > 0) notifyOutbox();
   });
 }
 
