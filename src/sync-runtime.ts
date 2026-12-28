@@ -218,9 +218,7 @@ export async function syncBlobs(
 
     // 2. Cover upload or eager background download.
     const isOwn = book.look && book.look.coverMode === 'own';
-    const localCover = isOwn
-      ? (await store.getOwnCover?.(book.id)) ?? (await store.getCover?.(book.id))
-      : await store.getCover?.(book.id);
+    const localCover = isOwn ? await store.getOwnCover?.(book.id) : await store.getCover?.(book.id);
 
     if (localCover && book.coverSha256) {
       await tryUpload(localCover, book.coverSha256, `cover: ${book.title || book.id}`);
@@ -469,7 +467,10 @@ export function initSync(store: StoreBridge): SyncClient | null {
   };
 
   let timer = 0;
+  let running = false;
   const run = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (running) return { ok: true };
+    running = true;
     try {
       await client.syncOnce({
         getOutbox: () => store.getOutbox(),
@@ -494,6 +495,8 @@ export function initSync(store: StoreBridge): SyncClient | null {
       console.warn('sync failed', err);
       pill.set('error', message);
       return { ok: false, error: message };
+    } finally {
+      running = false;
     }
   };
   const schedule = () => {

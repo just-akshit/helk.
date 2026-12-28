@@ -192,11 +192,10 @@ export function saveShelves(list, opts = {}) {
     /* not remembered */
   }
   if (changes.length) {
-    Promise.all(changes.map((c) => enqueueOutbox(c)))
-      .then(() => {
-        if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
-      })
-      .catch(() => {});
+    (async () => {
+      for (const c of changes) await enqueueOutbox(c);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
+    })().catch(() => {});
   }
 }
 /** Shelves named on books but missing from the list (storage cleared, say) come back, at the end. */

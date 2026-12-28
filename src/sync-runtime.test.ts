@@ -244,3 +244,37 @@ test('syncBlobs backfills fileSha256, skips >maxBytes and 413, and eagerly downl
   assert.ok(skipped.has('c'.repeat(64)));
   assert.ok(skipped.has('d'.repeat(64)));
 });
+
+test('syncBlobs does not fall back to getCover when coverMode is own and getOwnCover is missing', async () => {
+  const customCover = new Blob(['custom-jpeg']);
+  const customHash = await sha256Hex(customCover);
+  const uploaded: string[] = [];
+  const saved: { id: string; own?: boolean }[] = [];
+
+  const res = await syncBlobs(
+    {
+      hasBlob: async () => false,
+      uploadBlob: async (_b, h) => {
+        uploaded.push(h ?? '');
+        return h ?? '';
+      },
+      downloadBlob: async () => customCover,
+    },
+    {
+      listBooks: async () => [
+        { id: 'b-own', title: 'Own', pages: 1, aspect: 0.7, size: 1, fileName: 'own.pdf', addedAt: 1, bookmarks: [], coverSha256: customHash, look: { coverMode: 'own' } },
+      ],
+      putBook: async () => {},
+      getFile: async () => undefined,
+      getCover: async () => new Blob(['default-page-1']),
+      getOwnCover: async () => undefined,
+      putCover: async (id, _b, own) => {
+        saved.push({ id, own });
+      },
+    },
+  );
+
+  assert.deepEqual(uploaded, []);
+  assert.equal(res.downloadedCovers, 1);
+  assert.deepEqual(saved, [{ id: 'b-own', own: true }]);
+});
