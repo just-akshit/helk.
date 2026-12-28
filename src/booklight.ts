@@ -12,8 +12,35 @@ import { DAY, roomLight } from './roomlight.js';
 const _inv = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 
+interface LightCone { dir: THREE.Vector3; table: [number, number] }
+interface PlacedLight {
+  id: string | number;
+  placed: boolean;
+  pos: THREE.Vector3;
+  far?: number | boolean;
+  size: number;
+  cone?: LightCone | null;
+}
+interface LightApp { lighting: { slots?: (PlacedLight | null)[] } }
+interface Cone { dir: number[]; out: number; in: number }
+interface CachedLight {
+  id: string | number;
+  l: PlacedLight;
+  pos: THREE.Vector3;
+  soft: number;
+  power: number;
+  cone: Cone | null;
+}
+interface RigPoint { pos: number[]; power: number; soft: number; size: number; group: number; cone: Cone | null }
+type LightRig = Omit<ReturnType<typeof daylight>, 'points'> & { points: RigPoint[] };
+
 export class BookLight {
-  constructor(app) {
+  declare app: LightApp;
+  declare day: ReturnType<typeof daylight>;
+  declare lit: (CachedLight | null)[];
+  declare rig: LightRig;
+
+  constructor(app: LightApp) {
     this.app = app;
     this.day = daylight();
     this.lit = [null, null]; // the two lights as they were worked out: { id, pos, power, soft }
@@ -23,7 +50,7 @@ export class BookLight {
    * Take in the lights as they are now. `frame`: the book's, in the room. Returns the rig to work out (OpenBook.setRig)
    * when a light has come, gone or moved, else null; how bright each is this moment is set either way.
    */
-  read(frame) {
+  read(frame: { matrix: THREE.Matrix4 }) {
     _inv.copy(frame.matrix).invert();
     const s = _v.setFromMatrixScale(frame.matrix).x;
     const slots = (this.app.lighting.slots || [null, null]).map((l) => {
@@ -34,18 +61,18 @@ export class BookLight {
     let stale = false;
     slots.forEach((l, g) => {
       const was = this.lit[g];
-      if (!l !== !was || (l && (l.id !== was.id || l.pos.distanceTo(was.pos) > 0.03 * was.pos.length()))) stale = true;
+      if (!l !== !was || (l && (l.id !== was!.id || l.pos.distanceTo(was!.pos) > 0.03 * was!.pos.length()))) stale = true;
     });
     if (stale) {
       this.lit = slots.map((l) => l && { ...l, power: l.pos.lengthSq(), cone: l.l.cone ? this.coneOf(l.l) : null });
       this.rig = {
         ...this.day,
-        points: this.lit.map((l, group) => l && { pos: l.pos.toArray(), power: l.power, soft: l.soft, size: l.soft * l.pos.length(), group, cone: l.cone }).filter(Boolean),
+        points: this.lit.map((l, group) => l && { pos: l.pos.toArray(), power: l.power, soft: l.soft, size: l.soft * l.pos.length(), group, cone: l.cone }).filter(Boolean) as RigPoint[],
       };
     }
     // (roomLight's strengths are for the room's own units)
     [U.flame0.value, U.flame1.value].forEach((v, g) => {
-      if (slots[g]) v.copy(roomLight.flameC.value[g]).multiplyScalar(1 / (s * s * this.lit[g].power));
+      if (slots[g]) v.copy(roomLight.flameC.value[g]).multiplyScalar(1 / (s * s * this.lit[g]!.power));
       else v.set(0, 0, 0);
     });
     // a shade and a window's pattern are flame 1's
@@ -57,7 +84,7 @@ export class BookLight {
     U.beamOn.value = roomLight.beamOn.value;
     U.shadeK.value.z = U.beamOn.value ? 0.9 : 0.62;
     if (U.beamOn.value) {
-      U.tBeam.value = roomLight.beamT.value;
+      (U.tBeam as THREE.IUniform<THREE.Texture | null>).value = roomLight.beamT.value;
       U.beamM.value.multiplyMatrices(roomLight.beamM.value, frame.matrix);
     }
     // the day in the room and at the window
@@ -66,7 +93,7 @@ export class BookLight {
     return stale ? this.rig : null;
   }
 
-  coneOf(l) {
-    return { dir: l.cone.dir.clone().transformDirection(_inv).toArray(), out: l.cone.table[0], in: l.cone.table[1] };
+  coneOf(l: PlacedLight): Cone {
+    return { dir: l.cone!.dir.clone().transformDirection(_inv).toArray(), out: l.cone!.table[0], in: l.cone!.table[1] };
   }
 }

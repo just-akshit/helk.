@@ -5,7 +5,7 @@ import { OpenBook } from './openbook.js';
 import { Leaf } from './leaf.js';
 import { LV, NR } from './airleaf.js';
 import { NARC, STATIONS } from './block.js';
-import { BookLight } from './booklight.js';
+import { BookLight } from './booklight.ts';
 import { seedOf } from './years.js';
 import { dressOpenBook, END_OF_SKIN, END_TINT, fitPages, lightUniforms, openBookMaterials, pagesOn } from './bookmats.js';
 import { bindingKind, bindingMaps } from './binding.js';

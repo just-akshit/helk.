@@ -54,7 +54,7 @@ const blankWhite = (() => {
 })();
 
 /**
- * Light and camera, shared by every material of the open book (set by openbook.js, booklight.js and the reader).
+ * Light and camera, shared by every material of the open book (set by openbook.js, booklight.ts and the reader).
  * Light comes in four parts, each worked out once for how the book lies and scaled here: the room by day, the window
  * by day, and up to two lamps or flames (called flames throughout).
  */

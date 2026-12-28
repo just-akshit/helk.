@@ -7,7 +7,7 @@
 //
 // The manager stands the lights beside the open book on the table or, on the shelf, beside the face-out book (gliding
 // from one to the other), works out how much of the day is left in the room, hands all of it to everything that's
-// drawn (roomlight.js; booklight.js for the open book), and keeps the settings.
+// drawn (roomlight.js; booklight.ts for the open book), and keeps the settings.
 
 import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from './anim.ts';

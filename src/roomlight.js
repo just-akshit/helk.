@@ -1,7 +1,7 @@
 // The light in the room, one state for everything that's drawn, in the room's own space (x right, y up, z toward
 // you): what's left of the day in the room, the window up to the left, and up to two lamps or flames. The lighting
 // manager sets it every frame. The books on the shelf (binding.js) and what they stand on (stage.js) read it as it
-// is; the open book reads it into its own frame (booklight.js). Nothing here needs a shadow map: a closed book is an
+// is; the open book reads it into its own frame (booklight.ts). Nothing here needs a shadow map: a closed book is an
 // upright box, and what an upright box hides can be written down.
 
 import * as THREE from 'three';
