@@ -9,6 +9,7 @@ export interface Bookmark {
   label?: string;
   createdAt: number;
   updatedAt: number;
+  deviceId?: string;
   deleted?: boolean;
 }
 
@@ -17,7 +18,8 @@ export interface Shelf {
   name: string;
   order?: number;
   style?: string;
-  updatedAt: number;
+  updatedAt?: number;
+  deviceId?: string;
   deleted?: boolean;
 }
 
@@ -34,12 +36,21 @@ export interface BookMeta {
   addedAt: number;
   openedAt?: number;
   spread?: number;
+  side?: number;
+  back?: unknown;
+  near?: unknown;
   shelf?: string;
   section?: string;
   order?: number;
-  bookmarks: Bookmark[];
+  bookmarks: Bookmark[] | number[];
+  flagNames?: Record<string, string>;
   look?: Record<string, unknown>;
   updatedAt?: number;
+  deviceId?: string;
+  progressUpdatedAt?: number;
+  progressDeviceId?: string;
+  bookmarksUpdatedAt?: number;
+  bookmarksDeviceId?: string;
   deleted?: boolean;
 }
 
@@ -56,6 +67,7 @@ export interface Note {
   body: string;
   createdAt: number;
   updatedAt: number;
+  deviceId?: string;
   deleted?: boolean;
 }
 

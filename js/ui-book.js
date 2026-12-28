@@ -502,7 +502,7 @@ export class BookUI {
         if (v) names[f.dataset.flag] = v;
         else delete names[f.dataset.flag];
         meta.flagNames = names;
-        store.putBook(meta).catch(() => {});
+        store.putBook(meta, { syncKind: 'bookmark' }).catch(() => {});
         r.syncFlags();
       });
     }

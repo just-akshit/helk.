@@ -1,18 +1,24 @@
-// Opt-in browser sync wiring (Phase 3.4 & 3.5).
+// Opt-in browser sync wiring (Phase 3.4, 3.5 & 3.6 C1).
 // Zero network calls and zero DOM changes unless localStorage['helk-sync-url'] is configured.
 
 import { SyncClient, getDeviceId, type OutboxEntry, type SyncStatus } from './sync.ts';
-import type { Note, SyncRecord } from './types.ts';
+import type { BookMeta, Note, Shelf, SyncRecord } from './types.ts';
 
 export const SYNC_URL_KEY = 'helk-sync-url';
 export const SYNC_TOKEN_KEY = 'helk-sync-token';
 export const SYNC_CURSOR_KEY = 'helk-sync-cursor';
+export const SHELF_TOMBSTONES_KEY = 'helk-sync-shelf-tombstones';
 
 export interface StoreBridge {
   getOutbox: () => Promise<OutboxEntry[]>;
   clearOutbox: (seqs: number[]) => Promise<void>;
   getNote: (id: string) => Promise<Note | undefined>;
   putNote: (note: Note, opts?: { fromSync?: boolean }) => Promise<void>;
+  getBook?: (id: string) => Promise<BookMeta | undefined>;
+  putBook?: (book: BookMeta, opts?: { fromSync?: boolean }) => Promise<void>;
+  deleteBook?: (id: string, opts?: { fromSync?: boolean }) => Promise<void>;
+  loadShelves?: () => Shelf[];
+  saveShelves?: (list: Shelf[], opts?: { fromSync?: boolean }) => void;
 }
 
 function readKey(key: string): string {
@@ -30,6 +36,30 @@ function writeKey(key: string, val: string): void {
   } catch {
     /* ignore blocked storage */
   }
+}
+
+function readShelfTombstones(): Record<string, { updatedAt: number; deviceId?: string }> {
+  try {
+    const parsed = JSON.parse(readKey(SHELF_TOMBSTONES_KEY) || '{}');
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeShelfTombstones(map: Record<string, { updatedAt: number; deviceId?: string }>): void {
+  writeKey(SHELF_TOMBSTONES_KEY, Object.keys(map).length ? JSON.stringify(map) : '');
+}
+
+/** Exact client-side parity with Go's wins(incoming, existing) in server/internal/sync/sync.go. */
+export function remoteWins(
+  local: { updatedAt?: number; deviceId?: string } | undefined,
+  rec: Pick<SyncRecord, 'updatedAt' | 'deviceId'>,
+): boolean {
+  if (!local) return true;
+  const localTs = local.updatedAt ?? 0;
+  if (rec.updatedAt !== localTs) return rec.updatedAt > localTs;
+  return rec.deviceId > (local.deviceId ?? '');
 }
 
 /** Validate and normalize a sync server URL. Throws a user-facing Error if invalid. */
@@ -89,42 +119,181 @@ export async function testSyncConnection(rawUrl: string, token: string): Promise
   }
 }
 
-/** Apply pulled note records with envelope enforcement and return affected book IDs. */
+/**
+ * Apply pulled records (note, book, progress, bookmark, shelf) using LWW + deviceId tie-break.
+ * Every write passes `{ fromSync: true }` to prevent echo loops into the outbox.
+ */
+export async function applyRemoteRecords(
+  store: Pick<StoreBridge, 'getNote' | 'putNote' | 'getBook' | 'putBook' | 'deleteBook' | 'loadShelves' | 'saveShelves'>,
+  changes: SyncRecord[],
+): Promise<{ noteBookIds: string[]; libraryChanged: boolean }> {
+  const noteBookIds = new Set<string>();
+  let libraryChanged = false;
+  let shelves: Shelf[] | null = null;
+  let shelvesDirty = false;
+  let tombstones: Record<string, { updatedAt: number; deviceId?: string }> | null = null;
+  let tombsDirty = false;
+
+  for (const rec of changes) {
+    if (rec.kind === 'note') {
+      const local = await store.getNote(rec.id);
+      if (!remoteWins(local, rec)) continue;
+      if (rec.deleted) {
+        const base: Note = local ?? {
+          id: rec.id,
+          bookId: '',
+          page: 0,
+          anchor: { kind: 'rect', x: 0, y: 0, w: 0, h: 0 },
+          color: '',
+          body: '',
+          createdAt: rec.updatedAt,
+          updatedAt: rec.updatedAt,
+          deviceId: rec.deviceId,
+        };
+        await store.putNote(
+          { ...base, body: '', deleted: true, updatedAt: rec.updatedAt, deviceId: rec.deviceId },
+          { fromSync: true },
+        );
+        if (base.bookId) noteBookIds.add(base.bookId);
+      } else if (rec.payload && typeof rec.payload === 'object') {
+        const merged: Note = {
+          ...(rec.payload as Note),
+          id: rec.id,
+          updatedAt: rec.updatedAt,
+          deviceId: rec.deviceId,
+          deleted: false,
+        };
+        await store.putNote(merged, { fromSync: true });
+        if (merged.bookId) noteBookIds.add(merged.bookId);
+        if (local?.bookId) noteBookIds.add(local.bookId);
+      }
+      continue;
+    }
+
+    if (rec.kind === 'book' && store.getBook && store.putBook && store.deleteBook) {
+      const local = await store.getBook(rec.id);
+      if (!remoteWins(local, rec)) continue;
+      if (rec.deleted) {
+        if (local) {
+          await store.deleteBook(rec.id, { fromSync: true });
+          libraryChanged = true;
+        }
+      } else if (rec.payload && typeof rec.payload === 'object') {
+        const merged: BookMeta = {
+          ...(local ?? {}),
+          ...(rec.payload as BookMeta),
+          id: rec.id,
+          bookmarks: local?.bookmarks ?? (rec.payload as BookMeta).bookmarks ?? [],
+          // Preserve locally-newer progress & bookmark fields.
+          ...(local?.spread !== undefined ? { spread: local.spread } : {}),
+          ...(local?.openedAt !== undefined ? { openedAt: local.openedAt } : {}),
+          ...(local?.side !== undefined ? { side: local.side } : {}),
+          ...(local?.back !== undefined ? { back: local.back } : {}),
+          ...(local?.near !== undefined ? { near: local.near } : {}),
+          ...(local?.flagNames !== undefined ? { flagNames: local.flagNames } : {}),
+          ...(local?.progressUpdatedAt !== undefined ? { progressUpdatedAt: local.progressUpdatedAt } : {}),
+          ...(local?.progressDeviceId !== undefined ? { progressDeviceId: local.progressDeviceId } : {}),
+          ...(local?.bookmarksUpdatedAt !== undefined ? { bookmarksUpdatedAt: local.bookmarksUpdatedAt } : {}),
+          ...(local?.bookmarksDeviceId !== undefined ? { bookmarksDeviceId: local.bookmarksDeviceId } : {}),
+          updatedAt: rec.updatedAt,
+          deviceId: rec.deviceId,
+        };
+        await store.putBook(merged, { fromSync: true });
+        libraryChanged = true;
+      }
+      continue;
+    }
+
+    if (rec.kind === 'progress' && store.getBook && store.putBook) {
+      const local = await store.getBook(rec.id);
+      if (!local || rec.deleted || !rec.payload || typeof rec.payload !== 'object') continue;
+      const prev = { updatedAt: local.progressUpdatedAt, deviceId: local.progressDeviceId };
+      if (!remoteWins(prev, rec)) continue;
+      const p = rec.payload as Partial<BookMeta>;
+      await store.putBook(
+        {
+          ...local,
+          ...(p.spread !== undefined ? { spread: p.spread } : {}),
+          ...(p.openedAt !== undefined ? { openedAt: p.openedAt } : {}),
+          ...(p.side !== undefined ? { side: p.side } : {}),
+          ...(p.back !== undefined ? { back: p.back } : {}),
+          ...(p.near !== undefined ? { near: p.near } : {}),
+          progressUpdatedAt: rec.updatedAt,
+          progressDeviceId: rec.deviceId,
+        },
+        { fromSync: true },
+      );
+      libraryChanged = true;
+      continue;
+    }
+
+    if (rec.kind === 'bookmark' && store.getBook && store.putBook) {
+      const local = await store.getBook(rec.id);
+      if (!local || rec.deleted || !rec.payload || typeof rec.payload !== 'object') continue;
+      const prev = { updatedAt: local.bookmarksUpdatedAt, deviceId: local.bookmarksDeviceId };
+      if (!remoteWins(prev, rec)) continue;
+      const p = rec.payload as { bookmarks?: BookMeta['bookmarks']; flagNames?: Record<string, string> };
+      await store.putBook(
+        {
+          ...local,
+          bookmarks: p.bookmarks ?? [],
+          ...(p.flagNames !== undefined ? { flagNames: p.flagNames } : {}),
+          bookmarksUpdatedAt: rec.updatedAt,
+          bookmarksDeviceId: rec.deviceId,
+        },
+        { fromSync: true },
+      );
+      libraryChanged = true;
+      continue;
+    }
+
+    if (rec.kind === 'shelf' && store.loadShelves && store.saveShelves) {
+      if (!shelves) shelves = [...store.loadShelves()];
+      if (!tombstones) tombstones = readShelfTombstones();
+      const idx = shelves.findIndex((s) => s.id === rec.id);
+      const local = idx >= 0 ? shelves[idx] : tombstones[rec.id];
+      if (!remoteWins(local, rec)) continue;
+      if (rec.deleted) {
+        if (idx >= 0) {
+          shelves.splice(idx, 1);
+          shelvesDirty = true;
+        }
+        tombstones[rec.id] = { updatedAt: rec.updatedAt, deviceId: rec.deviceId };
+        tombsDirty = true;
+      } else if (rec.payload && typeof rec.payload === 'object') {
+        const next: Shelf = {
+          ...(rec.payload as Shelf),
+          id: rec.id,
+          updatedAt: rec.updatedAt,
+          deviceId: rec.deviceId,
+        };
+        if (idx >= 0) shelves[idx] = next;
+        else shelves.push(next);
+        if (tombstones[rec.id]) {
+          delete tombstones[rec.id];
+          tombsDirty = true;
+        }
+        shelvesDirty = true;
+      }
+    }
+  }
+
+  if (tombsDirty && tombstones) writeShelfTombstones(tombstones);
+  if (shelvesDirty && shelves && store.saveShelves) {
+    store.saveShelves(shelves, { fromSync: true });
+    libraryChanged = true;
+  }
+
+  return { noteBookIds: [...noteBookIds], libraryChanged };
+}
+
+/** Convenience wrapper kept for callers/tests expecting only touched note book IDs. */
 export async function applyRemoteNotes(
   store: Pick<StoreBridge, 'getNote' | 'putNote'>,
   changes: SyncRecord[],
 ): Promise<string[]> {
-  const touched = new Set<string>();
-  for (const rec of changes) {
-    if (rec.kind !== 'note') continue;
-    const local = await store.getNote(rec.id);
-    if (local && (local.updatedAt ?? 0) > rec.updatedAt) continue;
-    if (rec.deleted) {
-      const base: Note = local ?? {
-        id: rec.id,
-        bookId: '',
-        page: 0,
-        anchor: { kind: 'rect', x: 0, y: 0, w: 0, h: 0 },
-        color: '',
-        body: '',
-        createdAt: rec.updatedAt,
-        updatedAt: rec.updatedAt,
-      };
-      await store.putNote({ ...base, body: '', deleted: true, updatedAt: rec.updatedAt }, { fromSync: true });
-      if (base.bookId) touched.add(base.bookId);
-    } else if (rec.payload && typeof rec.payload === 'object') {
-      const merged: Note = {
-        ...(rec.payload as Note),
-        id: rec.id,
-        updatedAt: rec.updatedAt,
-        deleted: false,
-      };
-      await store.putNote(merged, { fromSync: true });
-      if (merged.bookId) touched.add(merged.bookId);
-      if (local?.bookId) touched.add(local.bookId);
-    }
-  }
-  return [...touched];
+  const { noteBookIds } = await applyRemoteRecords(store, changes);
+  return noteBookIds;
 }
 
 function makeStatusPill(): { set: (status: SyncStatus, detail?: string) => void; remove: () => void } {
@@ -172,9 +341,14 @@ export function initSync(store: StoreBridge): SyncClient | null {
   const pill = makeStatusPill();
 
   const applyRemote = async (changes: SyncRecord[]) => {
-    const bookIds = await applyRemoteNotes(store, changes);
-    if (bookIds.length && typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('helk-notes-changed', { detail: { bookIds } }));
+    const { noteBookIds, libraryChanged } = await applyRemoteRecords(store, changes);
+    if (typeof window !== 'undefined') {
+      if (noteBookIds.length) {
+        window.dispatchEvent(new CustomEvent('helk-notes-changed', { detail: { bookIds: noteBookIds } }));
+      }
+      if (libraryChanged) {
+        window.dispatchEvent(new CustomEvent('helk-library-changed'));
+      }
     }
   };
 

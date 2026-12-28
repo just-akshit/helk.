@@ -135,6 +135,7 @@ export function sortBooks(list, order, reverse = false, marks = new Map()) {
 
 // ------------------------------------------------------------------ your shelves
 const SHELVES_KEY = 'folio.shelves';
+const SHELF_TOMBSTONES_KEY = 'helk-sync-shelf-tombstones';
 export function loadShelves() {
   try {
     const v = JSON.parse(localStorage.getItem(SHELVES_KEY) || '[]');
@@ -143,11 +144,55 @@ export function loadShelves() {
     return [];
   }
 }
-export function saveShelves(list) {
+export function saveShelves(list, opts = {}) {
+  const fromSync = !!opts.fromSync;
+  let changes = [];
+  if (!fromSync) {
+    const prev = new Map(loadShelves().map((s) => [s.id, s]));
+    const nextIds = new Set(list.map((s) => s.id));
+    const now = Date.now();
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      const old = prev.get(s.id);
+      if (!old || old.name !== s.name || old.order !== s.order || old.style !== s.style) {
+        s.updatedAt = now;
+        changes.push({ kind: 'shelf', id: s.id, payload: { id: s.id, name: s.name, order: s.order ?? i, style: s.style }, deleted: false, updatedAt: now });
+      }
+    }
+    let tombstones = {};
+    try {
+      tombstones = JSON.parse(localStorage.getItem(SHELF_TOMBSTONES_KEY) || '{}') || {};
+    } catch {
+      tombstones = {};
+    }
+    let tombChanged = false;
+    for (const [id] of prev) {
+      if (!nextIds.has(id)) {
+        tombstones[id] = { updatedAt: now };
+        tombChanged = true;
+        changes.push({ kind: 'shelf', id, payload: null, deleted: true, updatedAt: now });
+      }
+    }
+    if (tombChanged) {
+      try {
+        localStorage.setItem(SHELF_TOMBSTONES_KEY, JSON.stringify(tombstones));
+      } catch {
+        /* not remembered */
+      }
+    }
+  }
   try {
     localStorage.setItem(SHELVES_KEY, JSON.stringify(list));
   } catch {
     /* not remembered */
+  }
+  if (changes.length) {
+    import('./store.js')
+      .then((store) => Promise.all(changes.map((c) => store.enqueueOutbox(c))))
+      .then(() => {
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
+      })
+      .catch(() => {});
   }
 }
 /** Shelves named on books but missing from the list (storage cleared, say) come back, at the end. */

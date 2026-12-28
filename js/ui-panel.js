@@ -1,7 +1,7 @@
 // The panel: every book, one book, one of your shelves, the settings. What a book is made of is shown as swatches of the
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.js';
-import { sectionsOf } from './arrange.js';
+import { loadShelves, saveShelves, sectionsOf } from './arrange.js';
 import { fromOf, pageOf, readTo } from './leaves.js';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
@@ -321,7 +321,7 @@ export class PanelUI {
         const m = await loadSync();
         const clean = m.saveSyncConfig(syncUrlEl.value, syncTokenEl.value);
         syncUrlEl.value = clean;
-        m.initSync(store);
+        m.initSync({ ...store, loadShelves, saveShelves });
         setMsg('Saved and syncing.');
       } catch (err) {
         setMsg(err.message || 'Could not save sync settings.');
