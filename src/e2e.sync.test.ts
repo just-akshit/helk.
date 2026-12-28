@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { SyncClient, sha256Hex } from './sync.ts';
+import { decryptBlob } from './crypto.ts';
 import { downloadVerifiedBlob, syncBlobs } from './sync-runtime.ts';
 import type { BookMeta, SyncRecord } from './types.ts';
 
@@ -212,6 +213,157 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
 
     const lazyPdf = await downloadVerifiedBlob(iphone, pdfHash);
     assert.deepEqual(new Uint8Array(await lazyPdf.arrayBuffer()), new Uint8Array(await pdfBlob.arrayBuffer()));
+  } finally {
+    if (proc.exitCode === null) {
+      proc.kill('SIGTERM');
+      await new Promise((r) => proc.once('exit', r));
+    }
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('e2e: encrypted 2-device sync stores only ciphertext in SQLite and blobs', { skip: !HAS_GO && 'go not installed' }, async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'helk-e2e-enc-'));
+  const binPath = join(dataDir, process.platform === 'win32' ? 'helk-sync.exe' : 'helk-sync');
+  const built = spawnSync('go', ['build', '-o', binPath, './cmd/helk-sync'], {
+    cwd: resolve('server'),
+    stdio: 'pipe',
+  });
+  assert.equal(built.status, 0, `go build failed: ${built.stderr?.toString()}`);
+
+  const port = await getFreePort();
+  const BASE_URL = `http://127.0.0.1:${port}`;
+  const proc = spawn(binPath, [], {
+    cwd: resolve('server'),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      HELK_AUTH_TOKEN: TOKEN,
+    },
+    stdio: 'pipe',
+  });
+
+  try {
+    await waitForHealth(BASE_URL);
+
+    const SECRET_NOTE = 'ULTRA_SECRET_NOTE_BODY_99182';
+    const SECRET_TITLE = 'ULTRA_SECRET_BOOK_TITLE_44712';
+    const PASSPHRASE = 'shared-e2e-passphrase';
+    const now = Date.now();
+
+    let saltA = '';
+    let saltB = '';
+    const mac = new SyncClient(BASE_URL, 'mac-enc', {
+      token: TOKEN,
+      e2e: {
+        passphrase: PASSPHRASE,
+        getSalt: () => saltA,
+        setSalt: (s) => {
+          saltA = s;
+        },
+      },
+    });
+    const iphone = new SyncClient(BASE_URL, 'iphone-enc', {
+      token: TOKEN,
+      e2e: {
+        passphrase: PASSPHRASE,
+        getSalt: () => saltB,
+        setSalt: (s) => {
+          saltB = s;
+        },
+      },
+    });
+
+    // Device A pushes note + book; salt is generated & synced automatically.
+    const pdfPlain = new Blob(['%PDF-1.4 ultra secret e2e encrypted book']);
+    const pdfHash = await sha256Hex(pdfPlain);
+    const bookA: BookMeta = {
+      id: 'enc-book-1',
+      title: SECRET_TITLE,
+      pages: 10,
+      aspect: 0.7,
+      size: pdfPlain.size,
+      fileName: 'secret.pdf',
+      fileSha256: pdfHash,
+      addedAt: now,
+      bookmarks: [],
+    };
+    const r1 = await mac.syncOnce({
+      getOutbox: async () => [
+        { seq: 1, kind: 'note', id: 'enc-note-1', payload: { body: SECRET_NOTE }, deleted: false, updatedAt: now },
+        { seq: 2, kind: 'book', id: 'enc-book-1', payload: bookA, deleted: false, updatedAt: now },
+      ],
+      clearOutbox: async () => {},
+      applyRemote: async () => {},
+      getCursor: () => 0,
+      setCursor: () => {},
+    });
+    assert.equal(r1.pushed, 2);
+    assert.ok(saltA, 'Device A generated salt');
+
+    // Device A encrypts and uploads PDF blob; persists fileEncSha256 on bookA.
+    const up = await syncBlobs(mac, {
+      listBooks: async () => [bookA],
+      putBook: async (updated) => {
+        Object.assign(bookA, updated);
+      },
+      getFile: async () => pdfPlain,
+      getCover: async () => undefined,
+      getOwnCover: async () => undefined,
+      putCover: async () => {},
+    });
+    assert.equal(up.uploaded, 1);
+    assert.ok(bookA.fileEncSha256 && bookA.fileEncSha256 !== pdfHash, 'ciphertext hash differs from plaintext hash');
+
+    // Push updated book record containing fileEncSha256 (encrypted).
+    await mac.syncOnce({
+      getOutbox: async () => [
+        { seq: 3, kind: 'book', id: 'enc-book-1', payload: bookA, deleted: false, updatedAt: now + 5 },
+      ],
+      clearOutbox: async () => {},
+      applyRemote: async () => {},
+      getCursor: () => 0,
+      setCursor: () => {},
+    });
+
+    // Verify on-disk SQLite DB (+ WAL if present) contains NO plaintext note or title!
+    for (const file of ['helk.db', 'helk.db-wal']) {
+      const p = join(dataDir, file);
+      if (!existsSync(p)) continue;
+      const bytes = readFileSync(p, 'utf8');
+      assert.equal(bytes.includes(SECRET_NOTE), false, `${file} must not contain plaintext note`);
+      assert.equal(bytes.includes(SECRET_TITLE), false, `${file} must not contain plaintext title`);
+    }
+
+    // Device B (starts with empty salt) pulls, auto-adopts e2e-salt, and decrypts cleanly.
+    const pulled = new Map<string, SyncRecord>();
+    let cursorB = 0;
+    const p1 = await iphone.syncOnce({
+      getOutbox: async () => [],
+      clearOutbox: async () => {},
+      applyRemote: async (changes) => {
+        for (const c of changes) pulled.set(`${c.kind}:${c.id}`, c);
+      },
+      getCursor: () => cursorB,
+      setCursor: (s) => {
+        cursorB = s;
+      },
+    });
+    assert.ok(p1.pulled >= 3);
+    assert.equal(saltB, saltA, 'Device B automatically adopted salt from server');
+    assert.equal((pulled.get('note:enc-note-1')?.payload as { body: string }).body, SECRET_NOTE);
+    const pulledBook = pulled.get('book:enc-book-1')?.payload as BookMeta;
+    assert.equal(pulledBook.title, SECRET_TITLE);
+    assert.equal(pulledBook.fileEncSha256, bookA.fileEncSha256);
+
+    // Device B downloads encrypted PDF, verifies ciphertext hash, decrypts, verifies plaintext hash.
+    const encKeyB = await iphone.getEncryptionKey();
+    assert.ok(encKeyB);
+    const encBlob = await downloadVerifiedBlob(iphone, pulledBook.fileEncSha256!);
+    const decBytes = await decryptBlob(encKeyB, encBlob);
+    assert.equal(await sha256Hex(decBytes), pdfHash);
+    assert.deepEqual(decBytes, new Uint8Array(await pdfPlain.arrayBuffer()));
   } finally {
     if (proc.exitCode === null) {
       proc.kill('SIGTERM');

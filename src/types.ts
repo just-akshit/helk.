@@ -32,7 +32,9 @@ export interface BookMeta {
   size: number;
   fileName: string;
   fileSha256?: string;
+  fileEncSha256?: string;
   coverSha256?: string;
+  coverEncSha256?: string;
   addedAt: number;
   openedAt?: number;
   spread?: number;
