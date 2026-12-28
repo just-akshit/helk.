@@ -3,7 +3,7 @@ import { ICON } from './icons.js';
 import { clamp } from './anim.js';
 import { inkSettings, PEN_COLORS, MARKER_COLORS, PENCIL_COLORS, PENCIL_GRADES, RANGES, TOOL_KIND, makeStroke, drawStroke, pointFactors } from './ink.js';
 import { $, choose, fill, slider } from './ui-common.ts';
-import { drawTool } from './ui-pictures.js';
+import { drawTool } from './ui-pictures.ts';
 
 const NAMES = { pen: 'Pen', pencil: 'Pencil', marker: 'Highlighter', eraser: 'Eraser' };
 const HOLD = 420; // ms: this long on a tool opens its settings

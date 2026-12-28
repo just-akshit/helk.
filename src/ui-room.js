@@ -5,7 +5,7 @@ import { PLANK_STYLES } from './shelfdeco.js';
 import { WALLS } from './palette.js';
 import { themePalette } from './textures.js';
 import { $, choose, fill, slider } from './ui-common.ts';
-import { BOARD_TILES, LIGHT_TILES, tile } from './ui-pictures.js';
+import { BOARD_TILES, LIGHT_TILES, tile } from './ui-pictures.ts';
 
 const CANDLE_KEY = 'folio.candle.min';
 const MINUTES = [10, 15, 25, 45];
