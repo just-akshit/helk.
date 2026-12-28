@@ -1795,7 +1795,25 @@ app.init().catch((err) => {
 });
 
 // Opt-in offline-first sync (no-op unless localStorage['helk-sync-url'] is configured).
-import('../src/sync-runtime.ts').then((m) => m.initSync(store)).catch(() => {});
+import('../src/sync-runtime.ts')
+  .then((m) =>
+    m.initSync({
+      ...store,
+      loadShelves,
+      saveShelves,
+    }),
+  )
+  .catch(() => {});
+
+window.addEventListener('helk-library-changed', async () => {
+  app.shelves = loadShelves();
+  app.metas = await store.listBooks().catch(() => app.metas);
+  if (app.reader && app.reader.isOpen) {
+    app.libraryDirty = true;
+    return;
+  }
+  app.loadLibrary().catch(() => {});
+});
 
 // Offline support. Service workers need a secure context (https:// or localhost); skip in Vite dev mode or with ?dev
 // so a cached copy never shadows your changes.
