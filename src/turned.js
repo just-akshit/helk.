@@ -1,5 +1,5 @@
 // A PDF read from right to left, or that no more: its places and marks go with its pages (leaves.js says how they are counted).
-import { fromFor, fromOf, pagesAt, pagesFor, spreadOf, startOf } from './leaves.js';
+import { fromFor, fromOf, pagesAt, pagesFor, spreadOf, startOf } from './leaves.ts';
 
 /** Turn a book's order round. marks: Map(page → strokes) → the same for its new pages. meta itself is changed. */
 export function turnAround(meta, marks = new Map()) {

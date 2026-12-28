@@ -2,7 +2,7 @@
 // (keeps memory flat on iPad), read metadata/outline, analyse cover colours.
 
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
-import { onRight } from './leaves.js';
+import { onRight } from './leaves.ts';
 import { makeCanvas, printing, Sheets } from './press.js';
 
 const rawBase = new URL('../vendor/pdfjs/', import.meta.url).href;

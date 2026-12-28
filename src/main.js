@@ -17,7 +17,7 @@ import { Loupe } from './loupe.js';
 import * as store from './store.js';
 import { makeBackup, openBackup, restoreBackup } from './backup.js';
 import { importFiles, exportAnnotated, folderShelves, filesFromDrop } from './library.js';
-import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.js';
+import { fromFor, fromOf, pagesFor, realPage, relay } from './leaves.ts';
 import { turnAround } from './turned.js';
 import { canvasToBlob, openPdf, turnedDoc, renderPageToCanvas, samplePages, TONE_V } from './pdfdoc.js';
 import { COVER_V, analyseCover, coverCut, judgeCover } from './cover.js';

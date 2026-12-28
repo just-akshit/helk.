@@ -3,7 +3,7 @@
 // ahead are got ready while you read, and what is done is kept (pagestore.js). Mixed into Reader (reader.js).
 import { clamp } from './anim.ts';
 import { canvasToBlob, innerMargin, innerOf, marginTone, PAINTS_ITSELF, openBookPdf, renderPageToCanvas, renderQueue, TONE_V, toneOf } from './pdfdoc.js';
-import { firstInside, onRight } from './leaves.js';
+import { firstInside, onRight } from './leaves.ts';
 import * as pagestore from './pagestore.js';
 import * as store from './store.js';
 import { Painter } from './painter.js';

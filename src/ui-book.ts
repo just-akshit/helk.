@@ -4,7 +4,7 @@ import { ICON, nameIt } from './icons.ts';
 import { clamp } from './anim.ts';
 import { drawStroke, inkSettings } from './ink.js';
 import * as store from './store.js';
-import { firstInside, pageOf } from './leaves.js';
+import { firstInside, pageOf } from './leaves.ts';
 import { notesOn } from './textmarks.js';
 import { $, esc, field, typing } from './ui-common.ts';
 import { wordsUnder } from './words.js';

@@ -2,7 +2,7 @@
 // real thing and as this very book's covers and spines.
 import { ICON, nameIt } from './icons.ts';
 import { loadShelves, saveShelves, sectionsOf } from './arrange.js';
-import { fromOf, pageOf, readTo } from './leaves.js';
+import { fromOf, pageOf, readTo } from './leaves.ts';
 import { BINDINGS, bindingKind, defaultBinding, setDefaultBinding } from './binding.js';
 import { GSM_RANGE, PAPER_ORDER, PAPER_TYPES, fullSettings } from './paper.js';
 import { SPINES } from './stamping.js';

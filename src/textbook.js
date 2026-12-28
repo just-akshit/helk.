@@ -2,7 +2,7 @@
 // like any other. What it was made from is kept, so it can be set again in another way: your place, the bookmarks and what is
 // highlighted go with the words, and what you wrote by hand with the line it stands beside.
 
-import { fromOf, leavesOf, pagesAt, spreadOf, startOf } from './leaves.js';
+import { fromOf, leavesOf, pagesAt, spreadOf, startOf } from './leaves.ts';
 import { openPdf, readOutline } from './pdfdoc.js';
 import { NUMS, pdfNames } from './text.js';
 import * as store from './store.js';

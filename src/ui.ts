@@ -4,7 +4,7 @@
 
 import { ICON, setIcon, nameIt } from './icons.ts';
 import { clamp } from './anim.ts';
-import { pageOf } from './leaves.js';
+import { pageOf } from './leaves.ts';
 import { $, books, esc, fill, typing } from './ui-common.ts';
 import { RoomUI } from './ui-room.ts';
 import { ShelfUI } from './ui-shelf.ts';

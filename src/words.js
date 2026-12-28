@@ -6,7 +6,7 @@ import { LV, NR } from './airleaf.js';
 import { clamp } from './anim.ts';
 import { NARC, STATIONS } from './block.js';
 import { TOOL_KIND, inkSettings, makeStroke } from './ink.js';
-import { firstInside, realPage } from './leaves.js';
+import { firstInside, realPage } from './leaves.ts';
 import { NUMS, pdfNames, plain, printedNumbers, BookText, Numbers, boxes, letterAt, wordAt } from './text.js';
 import * as store from './store.js';
 

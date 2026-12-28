@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { clamp } from './anim.ts';
 import { bindingKind, makeSkin, setBindingArt, setBindingKind } from './binding.js';
 import { PAGE_EDGE } from './bookmats.js';
-import { leavesOf } from './leaves.js';
+import { leavesOf } from './leaves.ts';
 import { knocked } from './years.js';
 import { makeGates } from './roomlight.js';
 import { bandPicture } from './textures.js';
