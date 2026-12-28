@@ -6,11 +6,11 @@
 // What it goes by, above all: would the next line's first word still have fitted on this one? In prose it never would, the
 // line was full; where it would, the line was ended on purpose: verse, a list, an address.
 
-import { I, B, SC, SUP, LNUM, WIDE } from '../../src/type/faces.js';
+import { I, B, SC, SUP, LNUM, WIDE } from '../../src/type/faces.ts';
 import { closeUp, gatherNotes, noEnd, noSmallPrint, oldPages, slanted, underscored } from '../../src/type/gather.js';
 import { isMarkdown, readMd } from '../../src/type/md.ts';
 import { SPEAKS, asPlay, capitals, fromRows, markSpeakers } from '../../src/type/plays.js';
-import { counted, fromReferences, isNotes } from '../../src/type/prose.js';
+import { counted, fromReferences, isNotes } from '../../src/type/prose.ts';
 export { decodeText, noText } from '../../src/type/letterset.ts';
 
 const WORDS = {

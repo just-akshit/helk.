@@ -3,11 +3,11 @@
 // contents list, page numbers of another edition, Project Gutenberg's small print) left out. The result is a story, as from
 // txt.js.
 
-import { I, B, SC, SUP, SUB, WIDE } from './faces.js';
+import { I, B, SC, SUP, SUB, WIDE } from './faces.ts';
 import { unzip, parse, parseCss, Styles, one, all, walk, textOf } from './markup.ts';
 import { free, isChapter, open, quoted, tongue, declared, NAMES } from './txt.ts';
 import { asPlay, asStage, namesIn } from './plays.js';
-import { counted } from './prose.js';
+import { counted } from './prose.ts';
 import { fromLibrary, libraryOf } from './tei.ts';
 import { closeUp, dropEmptyHeads, emphasised, gatherNotes, listedHeads, noEnd, noSmallPrint, noTitleTwice, oldPages, ownContents, printed, slanted, talkers } from './gather.js';
 

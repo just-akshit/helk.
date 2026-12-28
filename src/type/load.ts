@@ -1,6 +1,6 @@
 // What a book needs before it can be set: its faces, the packs of Chinese type its signs are in, where its words may be cut.
 
-import { Case, isHan, LATIN, openFace } from './faces.js';
+import { Case, isHan, LATIN, openFace } from './faces.ts';
 import { hyphensFor, type Hyphens } from './hyphen.ts';
 
 interface FaceLike {

@@ -1,15 +1,15 @@
 // The typesetter at its case, out of the way of the page you are reading (textbook.js asks it): reads a text or an EPUB, sets
 // it as a book, and hands back the PDF with a map of where everything went.
 
-import { CURIOS, lookFor, suggest } from './styles.js';
+import { CURIOS, lookFor, suggest } from './styles.ts';
 import { prepare, type Look as PrepareLook, type StoryRun } from './load.ts';
 import { decodeText, noText, readTxt } from './txt.ts';
 import { readEpub } from './epub.js';
-import { inflate } from './faces.js';
+import { inflate } from './faces.ts';
 import { haveScenes, setScenes } from './scenes.ts';
 import { isReadingFile, isTei, readReadingFile, readTei } from './tei.ts';
 import { Book, plainOf } from './compose.js';
-import { Columns } from './columns.js';
+import { Columns } from './columns.ts';
 
 interface WorkerFile {
   name: string;

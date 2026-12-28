@@ -2,43 +2,46 @@
 // used, and says what every sort stands for, so the book can be searched, marked and copied like any other.
 
 const enc = new TextEncoder();
+let lostCount = 0;
 /** How many numbers were none so far (for the tests: there must be no such). */
-export const lostNumbers = () => n2.lost || 0;
-const n2 = (v) => {
+export const lostNumbers = (): number => lostCount;
+const n2 = (v: number): string => {
   // (one number that is none would spoil all the rest of its page: better one thing out of place, and said aloud)
   if (!Number.isFinite(v)) {
-    if (!n2.lost) console.error('pdf: a number is missing', new Error().stack);
-    n2.lost = (n2.lost || 0) + 1;
+    if (!lostCount) console.error('pdf: a number is missing', new Error().stack);
+    lostCount += 1;
     return '0';
   }
   const r = Math.round(v * 100) / 100;
   return String(Object.is(r, -0) ? 0 : r);
 };
-const hex4 = (v) => v.toString(16).padStart(4, '0');
+const hex4 = (v: number): string => v.toString(16).padStart(4, '0');
 
-async function deflate(bytes) {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(
+    await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer(),
+  );
 }
 
 /** A string as PDF keeps it: UTF-16 with its mark. */
-function text(s) {
+function text(s: string): string {
   let h = 'FEFF';
   for (let i = 0; i < s.length; i++) h += hex4(s.charCodeAt(i));
   return `<${h.toUpperCase()}>`;
 }
 
 /** A TrueType font with the outlines of only some of its glyphs (their numbers stay). */
-function subset(ttf, keep) {
+function subset(ttf: Uint8Array, keep: Set<number>): Uint8Array {
   const v = new DataView(ttf.buffer, ttf.byteOffset, ttf.byteLength);
   const n = v.getUint16(4);
-  const tab = {};
+  const tab: Record<string, [number, number]> = {};
   for (let i = 0; i < n; i++) {
     const o = 12 + i * 16;
     tab[String.fromCharCode(ttf[o], ttf[o + 1], ttf[o + 2], ttf[o + 3])] = [v.getUint32(o + 8), v.getUint32(o + 12)];
   }
   const count = v.getUint16(tab.maxp[0] + 4);
   const long = v.getInt16(tab.head[0] + 50) === 1;
-  const loc = (g) => (long ? v.getUint32(tab.loca[0] + g * 4) : v.getUint16(tab.loca[0] + g * 2) * 2);
+  const loc = (g: number) => (long ? v.getUint32(tab.loca[0] + g * 4) : v.getUint16(tab.loca[0] + g * 2) * 2);
   const last = Math.max(0, ...keep);
   const total = Math.min(count, last + 1);
   let size = 0;
@@ -55,7 +58,7 @@ function subset(ttf, keep) {
     at += (b - a + 3) & ~3;
   }
   loca.setUint32(total * 4, at);
-  const cut = (t) => ttf.slice(tab[t][0], tab[t][0] + tab[t][1]);
+  const cut = (t: string) => ttf.slice(tab[t][0], tab[t][0] + tab[t][1]);
   const head = cut('head');
   new DataView(head.buffer).setInt16(50, 1);
   const maxp = cut('maxp');
@@ -73,7 +76,14 @@ function subset(ttf, keep) {
     }
   }
   hv.setUint16(34, total);
-  const parts = { glyf, head, hhea, hmtx: new Uint8Array(hmtx.buffer), loca: new Uint8Array(loca.buffer), maxp };
+  const parts: Record<string, Uint8Array> = {
+    glyf,
+    head,
+    hhea,
+    hmtx: new Uint8Array(hmtx.buffer),
+    loca: new Uint8Array(loca.buffer),
+    maxp,
+  };
   const names = Object.keys(parts).sort();
   let where = 12 + names.length * 16;
   const out = new Uint8Array(where + names.reduce((s, t) => s + ((parts[t].length + 3) & ~3), 0));
@@ -100,8 +110,130 @@ function subset(ttf, keep) {
   return out;
 }
 
+export interface PdfOptions {
+  w: number;
+  h: number;
+  title?: string;
+  author?: string;
+  lang?: string;
+}
+
+export interface PdfFace {
+  name: string;
+  ttf: Uint8Array;
+  upem: number;
+  asc: number;
+  desc: number;
+  cap: number;
+  adv: number[];
+}
+
+export interface PdfTurnedShape {
+  runs: {
+    face: PdfFace;
+    size: number;
+    rise: number;
+    g: number[];
+    x: number[];
+    t: string[];
+  }[];
+}
+
+export interface PdfImage {
+  key: string;
+  w: number;
+  h: number;
+  jpeg?: Uint8Array;
+  comps?: number;
+  grey?: Uint8Array;
+  rgb?: Uint8Array;
+  mask?: Uint8Array;
+}
+
+export interface PdfOutlineItem {
+  title: string;
+  page: number;
+  depth: number;
+}
+
+export interface PdfLabel {
+  from: number;
+  style: string;
+  start: number;
+}
+
+export type PdfShapeCmd = readonly (string | number)[];
+
+interface PdfPageState {
+  font: string;
+  scale: number;
+  ink: string;
+}
+
+interface PdfFontEntry {
+  id: string;
+  used: Map<number, { g: number; says: string }>;
+  codes: Map<string, number>;
+  more?: number;
+  ref?: number;
+}
+
+interface PdfDownEntry {
+  id: string;
+  face: PdfFace;
+  ref?: number;
+}
+
+interface PdfImageEntry {
+  id: string;
+  im: PdfImage;
+  ref?: number;
+}
+
+export interface PdfPage {
+  ops: string[];
+  faces: Set<PdfFontEntry | PdfDownEntry>;
+  images: Set<PdfImageEntry>;
+  alpha: boolean;
+  st: PdfPageState;
+}
+
+interface PdfStreamObj {
+  dict: string;
+  b: Uint8Array;
+}
+
+type PdfObj = string | PdfStreamObj | null;
+
+interface OutlineNode extends PdfOutlineItem {
+  id: number;
+  kids: OutlineNode[];
+  up?: OutlineRoot;
+}
+
+interface OutlineRoot {
+  id: number;
+  kids: OutlineNode[];
+  depth: number;
+}
+
+const SHAPE_OP: Record<string, string> = { M: 'm', L: 'l', C: 'c' };
+
 export class Pdf {
-  constructor({ w, h, title = '', author = '', lang = '' }) {
+  w: number;
+  h: number;
+  info: { title: string; author: string; lang: string };
+  pages: PdfPage[];
+  faces: Map<PdfFace, PdfFontEntry>;
+  down: Map<PdfFace, PdfDownEntry>;
+  images: Map<string, PdfImageEntry>;
+  outline: PdfOutlineItem[];
+  labels: PdfLabel[];
+  mirror: boolean;
+  box: [number, number] | null;
+  at!: PdfPage;
+
+  constructor({ w, h, title = '', author = '', lang = '' }: PdfOptions) {
     this.w = w;
     this.h = h;
     this.info = { title, author, lang };
@@ -117,15 +249,20 @@ export class Pdf {
     this.box = null;
   }
 
-  page() {
-    const p = { ops: [], faces: new Set(), images: new Set(), alpha: false };
+  page(): PdfPage {
+    const p: PdfPage = {
+      ops: [],
+      faces: new Set(),
+      images: new Set(),
+      alpha: false,
+      st: { font: '', scale: 100, ink: '0 0 0' },
+    };
     this.pages.push(p);
     this.at = p;
-    p.st = { font: '', scale: 100, ink: '0 0 0' };
     return p;
   }
 
-  face(f) {
+  face(f: PdfFace): PdfFontEntry {
     let e = this.faces.get(f);
     if (!e) this.faces.set(f, (e = { id: 'F' + this.faces.size, used: new Map(), codes: new Map() }));
     this.at.faces.add(e);
@@ -134,7 +271,7 @@ export class Pdf {
 
   /** The number a sort goes by: its own, or, where it stands for another letter than before (a small capital that is a
    *  large one made smaller), one more. */
-  code(e, face, g, says) {
+  code(e: PdfFontEntry, face: PdfFace, g: number, says: string): number {
     const key = g + ' ' + (says || '');
     let c = e.codes.get(key);
     if (c === undefined) {
@@ -145,7 +282,7 @@ export class Pdf {
     return c;
   }
 
-  y(v) {
+  y(v: number): number {
     return this.h - v;
   }
 
@@ -154,7 +291,18 @@ export class Pdf {
    * where each stands (points from x), t: what each says. scale: the type a hair wider or narrower. down: the line runs
    * down the page, its letters lying on their backs (xs from base then). up: vowel signs in it, how far above the line (em).
    */
-  run(face, size, x, base, g, xs, t, scale = 1, down = false, up = null) {
+  run(
+    face: PdfFace,
+    size: number,
+    x: number,
+    base: number,
+    g: number[],
+    xs: number[],
+    t: string[],
+    scale = 1,
+    down = false,
+    up: number[] | null = null,
+  ): void {
     if (!g.length) return;
     if (this.mirror && !down) {
       const n = g.length - 1;
@@ -175,7 +323,11 @@ export class Pdf {
       ops.push(`${sc} Tz`);
       st.scale = sc;
     }
-    ops.push(down ? `0 -1 1 0 ${n2(x)} ${n2(this.y(base + xs[0]))} Tm` : `1 0 0 1 ${n2(x + xs[0])} ${n2(this.y(base))} Tm`);
+    ops.push(
+      down
+        ? `0 -1 1 0 ${n2(x)} ${n2(this.y(base + xs[0]))} Tm`
+        : `1 0 0 1 ${n2(x + xs[0])} ${n2(this.y(base))} Tm`,
+    );
     const k = size * (sc / 100);
     let pos = xs[0];
     let s = '[<';
@@ -200,20 +352,31 @@ export class Pdf {
   }
 
   /** A Latin word in a column of Chinese, turned to the right: its baseline at x, beginning at y. sh: its shape (faces.js). */
-  turned(size, x, y, sh) {
-    for (const r of sh.runs) this.run(r.face, size * r.size, x + r.rise * size, y, r.g, r.x.map((v) => v * size), r.t, 1, true);
+  turned(size: number, x: number, y: number, sh: PdfTurnedShape): void {
+    for (const r of sh.runs)
+      this.run(
+        r.face,
+        size * r.size,
+        x + r.rise * size,
+        y,
+        r.g,
+        r.x.map((v) => v * size),
+        r.t,
+        1,
+        true,
+      );
   }
 
-  textBegin() {
+  textBegin(): void {
     this.at.ops.push('BT');
     this.at.st.font = '';
   }
-  textEnd() {
+  textEnd(): void {
     this.at.ops.push('ET');
   }
 
   /** What is printed from here on is this colour ([r, g, b], 0 … 1). */
-  ink(c) {
+  ink(c?: readonly number[] | null): void {
     const s = (c || [0, 0, 0]).map(n2).join(' ');
     if (this.at.st.ink === s) return;
     this.at.st.ink = s;
@@ -221,7 +384,7 @@ export class Pdf {
   }
 
   /** Signs one under the other: each in the middle of the line at x, its square beginning at ys (down from the head). */
-  column(face, size, x, g, ys, t) {
+  column(face: PdfFace, size: number, x: number, g: number[], ys: number[], t: string[]): void {
     if (!g.length) return;
     let e = this.down.get(face);
     if (!e) this.down.set(face, (e = { id: 'V' + this.down.size, face }));
@@ -245,52 +408,59 @@ export class Pdf {
   }
 
   /** A line of thickness w, by its points. */
-  line(pts, w) {
+  line(pts: [number, number][], w: number): void {
     if (this.mirror) pts = pts.map(([x, y]) => [this.w - x, y]);
     this.at.ops.push(`${n2(w)} w ${pts.map(([x, y], i) => `${n2(x)} ${n2(this.y(y))} ${i ? 'l' : 'm'}`).join(' ')} S`);
   }
 
   /** A filled shape: 'M x y L x y C … Z', points down from the head. */
-  shape(cmds) {
-    const o = [];
+  shape(cmds: readonly PdfShapeCmd[]): void {
+    const o: string[] = [];
     for (const c of cmds) {
-      if (c[0] === 'Z') o.push('h');
+      const op = c[0] as string;
+      if (op === 'Z') o.push('h');
       else {
-        const v = [];
-        for (let i = 1; i < c.length; i += 2) v.push(n2(this.mirror ? this.w - c[i] : c[i]), n2(this.y(c[i + 1])));
-        o.push(v.join(' ') + ' ' + { M: 'm', L: 'l', C: 'c' }[c[0]]);
+        const v: string[] = [];
+        for (let i = 1; i < c.length; i += 2) {
+          const cx = c[i] as number;
+          const cy = c[i + 1] as number;
+          v.push(n2(this.mirror ? this.w - cx : cx), n2(this.y(cy)));
+        }
+        o.push(v.join(' ') + ' ' + SHAPE_OP[op]);
       }
     }
     this.at.ops.push(o.join(' ') + ' f');
   }
 
-  rect(x, y, w, h) {
+  rect(x: number, y: number, w: number, h: number): void {
     if (this.mirror) x = this.w - x - w;
     this.at.ops.push(`${n2(x)} ${n2(this.y(y + h))} ${n2(w)} ${n2(h)} re f`);
   }
 
   /** im: { key, w, h, jpeg: bytes } or { key, w, h, grey|rgb: bytes, mask?: bytes } */
-  image(im, x, y, w, h, flip = 0) {
+  image(im: PdfImage, x: number, y: number, w: number, h: number, flip = 0): void {
     if (this.mirror) x = this.w - x - w;
     let e = this.images.get(im.key);
     if (!e) this.images.set(im.key, (e = { id: 'I' + this.images.size, im }));
     this.at.images.add(e);
     // (flip: 1 left to right, 2 upside down)
-    this.at.ops.push(`q ${n2(flip & 1 ? -w : w)} 0 0 ${n2(flip & 2 ? -h : h)} ${n2(flip & 1 ? x + w : x)} ${n2(this.y(flip & 2 ? y : y + h))} cm /${e.id} Do Q`);
+    this.at.ops.push(
+      `q ${n2(flip & 1 ? -w : w)} 0 0 ${n2(flip & 2 ? -h : h)} ${n2(flip & 1 ? x + w : x)} ${n2(this.y(flip & 2 ? y : y + h))} cm /${e.id} Do Q`,
+    );
   }
 
   /** One lying on its side, as Latin words do in a column of Chinese: down from (x, y), so long and so thick. */
-  imageDown(im, x, y, long, thick) {
+  imageDown(im: PdfImage, x: number, y: number, long: number, thick: number): void {
     let e = this.images.get(im.key);
     if (!e) this.images.set(im.key, (e = { id: 'I' + this.images.size, im }));
     this.at.images.add(e);
     this.at.ops.push(`q 0 ${n2(-long)} ${n2(thick)} 0 ${n2(x)} ${n2(this.y(y))} cm /${e.id} Do Q`);
   }
 
-  async save() {
-    const objs = [null];
-    const add = (o) => objs.push(o) - 1;
-    const stream = async (bytes, dict = '', raw = false) => {
+  async save(): Promise<Uint8Array> {
+    const objs: PdfObj[] = [null];
+    const add = (o: PdfObj): number => objs.push(o) - 1;
+    const stream = async (bytes: Uint8Array, dict = '', raw = false): Promise<PdfStreamObj> => {
       const b = raw ? bytes : await deflate(bytes);
       return { dict: `<< ${dict} /Length ${b.length}${raw ? '' : ' /Filter /FlateDecode'} >>`, b };
     };
@@ -301,13 +471,18 @@ export class Pdf {
       const file = add(await stream(subset(f.ttf, keep), ''));
       const name = 'FOLIOA+Folio-' + f.name;
       const k = 1000 / f.upem;
-      const desc = add(`<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [-300 ${Math.round(f.desc * 1000)} 1300 ${Math.round(f.asc * 1000)}] /ItalicAngle ${/-i$/.test(f.name) ? -14 : 0} /Ascent ${Math.round(f.asc * 1000)} /Descent ${Math.round(f.desc * 1000)} /CapHeight ${Math.round(f.cap * 1000)} /StemV 90 /FontFile2 ${file} 0 R >>`);
+      const desc = add(
+        `<< /Type /FontDescriptor /FontName /${name} /Flags 4 /FontBBox [-300 ${Math.round(f.desc * 1000)} 1300 ${Math.round(f.asc * 1000)}] /ItalicAngle ${/-i$/.test(f.name) ? -14 : 0} /Ascent ${Math.round(f.asc * 1000)} /Descent ${Math.round(f.desc * 1000)} /CapHeight ${Math.round(f.cap * 1000)} /StemV 90 /FontFile2 ${file} 0 R >>`,
+      );
       const gs = [...e.used.keys()].sort((a, b) => a - b);
       let W = '';
       for (let i = 0; i < gs.length; ) {
         let j = i;
         while (j + 1 < gs.length && gs[j + 1] === gs[j] + 1) j++;
-        W += `${gs[i]} [${gs.slice(i, j + 1).map((c) => Math.round(f.adv[e.used.get(c).g] * k * 10) / 10).join(' ')}] `;
+        W += `${gs[i]} [${gs
+          .slice(i, j + 1)
+          .map((c) => Math.round(f.adv[e.used.get(c)!.g] * k * 10) / 10)
+          .join(' ')}] `;
         i = j + 1;
       }
       let map = '/Identity';
@@ -319,46 +494,72 @@ export class Pdf {
         }
         map = add(await stream(m)) + ' 0 R';
       }
-      const cid = add(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${desc} 0 R /DW 500 /W [${W}] /CIDToGIDMap ${map} >>`);
-      let cm = '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n';
+      const cid = add(
+        `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${desc} 0 R /DW 500 /W [${W}] /CIDToGIDMap ${map} >>`,
+      );
+      let cm =
+        '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange\n';
       for (let i = 0; i < gs.length; i += 100) {
         const part = gs.slice(i, i + 100);
-        const says = (c) => Array.from({ length: e.used.get(c).says.length }, (_, m) => hex4(e.used.get(c).says.charCodeAt(m))).join('');
+        const says = (c: number) =>
+          Array.from({ length: e.used.get(c)!.says.length }, (_, m) => hex4(e.used.get(c)!.says.charCodeAt(m))).join(
+            '',
+          );
         cm += `${part.length} beginbfchar\n${part.map((c) => `<${hex4(c)}> <${says(c)}>`).join('\n')}\nendbfchar\n`;
       }
       cm += 'endcmap CMapName currentdict /CMap defineresource pop end end';
       const uni = add(await stream(enc.encode(cm)));
-      e.ref = add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${uni} 0 R >>`);
+      e.ref = add(
+        `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-H /DescendantFonts [${cid} 0 R] /ToUnicode ${uni} 0 R >>`,
+      );
       const v = this.down.get(f);
       if (v) {
-        const cv = add(objs[cid].replace('/CIDToGIDMap', '/DW2 [880 -1000] /CIDToGIDMap'));
-        v.ref = add(`<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-V /DescendantFonts [${cv} 0 R] /ToUnicode ${uni} 0 R >>`);
+        const cv = add((objs[cid] as string).replace('/CIDToGIDMap', '/DW2 [880 -1000] /CIDToGIDMap'));
+        v.ref = add(
+          `<< /Type /Font /Subtype /Type0 /BaseFont /${name} /Encoding /Identity-V /DescendantFonts [${cv} 0 R] /ToUnicode ${uni} 0 R >>`,
+        );
       }
     }
     for (const e of this.images.values()) {
       const { im } = e;
       const size = `/Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /BitsPerComponent 8`;
-      if (im.jpeg) e.ref = add(await stream(im.jpeg, `${size} /ColorSpace /Device${im.comps === 1 ? 'Gray' : im.comps === 4 ? 'CMYK' : 'RGB'} /Filter /DCTDecode${im.comps === 4 ? ' /Decode [1 0 1 0 1 0 1 0]' : ''}`, true));
+      if (im.jpeg)
+        e.ref = add(
+          await stream(
+            im.jpeg,
+            `${size} /ColorSpace /Device${im.comps === 1 ? 'Gray' : im.comps === 4 ? 'CMYK' : 'RGB'} /Filter /DCTDecode${im.comps === 4 ? ' /Decode [1 0 1 0 1 0 1 0]' : ''}`,
+            true,
+          ),
+        );
       else {
         const mask = im.mask ? add(await stream(im.mask, `${size} /ColorSpace /DeviceGray`)) : 0;
-        e.ref = add(await stream(im.grey || im.rgb, `${size} /ColorSpace /Device${im.grey ? 'Gray' : 'RGB'}${mask ? ` /SMask ${mask} 0 R` : ''}`));
+        e.ref = add(
+          await stream(
+            (im.grey || im.rgb)!,
+            `${size} /ColorSpace /Device${im.grey ? 'Gray' : 'RGB'}${mask ? ` /SMask ${mask} 0 R` : ''}`,
+          ),
+        );
       }
     }
-    const kids = [];
+    const kids: number[] = [];
     for (const p of this.pages) {
       const body = add(await stream(enc.encode(p.ops.join('\n'))));
       const fonts = [...p.faces].map((e) => `/${e.id} ${e.ref} 0 R`).join(' ');
       const ims = [...p.images].map((e) => `/${e.id} ${e.ref} 0 R`).join(' ');
-      kids.push(add(`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${n2(this.w)} ${n2(this.h)}] /Resources << ${fonts ? `/Font << ${fonts} >>` : ''} ${ims ? `/XObject << ${ims} >>` : ''} >> /Contents ${body} 0 R >>`));
+      kids.push(
+        add(
+          `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 ${n2(this.w)} ${n2(this.h)}] /Resources << ${fonts ? `/Font << ${fonts} >>` : ''} ${ims ? `/XObject << ${ims} >>` : ''} >> /Contents ${body} 0 R >>`,
+        ),
+      );
     }
     objs[tree] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((k) => k + ' 0 R').join(' ')}] >>`;
     // the contents, as a PDF has them: { title, page (index), depth }
     let marks = '';
     if (this.outline.length) {
       const root = add('');
-      const nodes = this.outline.map((o) => ({ ...o, id: add(''), kids: [] }));
-      const top = { id: root, kids: [], depth: -1 };
-      const path = [top];
+      const nodes: OutlineNode[] = this.outline.map((o) => ({ ...o, id: add(''), kids: [] }));
+      const top: OutlineRoot = { id: root, kids: [], depth: -1 };
+      const path: OutlineRoot[] = [top];
       for (const nd of nodes) {
         while (path[path.length - 1].depth >= nd.depth) path.pop();
         nd.up = path[path.length - 1];
@@ -366,30 +567,35 @@ export class Pdf {
         path.push(nd);
       }
       for (const nd of nodes) {
-        const s = nd.up.kids;
+        const s = nd.up!.kids;
         const i = s.indexOf(nd);
-        objs[nd.id] = `<< /Title ${text(nd.title)} /Parent ${nd.up.id} 0 R /Dest [${kids[nd.page]} 0 R /XYZ null null null]${i ? ` /Prev ${s[i - 1].id} 0 R` : ''}${i < s.length - 1 ? ` /Next ${s[i + 1].id} 0 R` : ''}${nd.kids.length ? ` /First ${nd.kids[0].id} 0 R /Last ${nd.kids[nd.kids.length - 1].id} 0 R /Count -${nd.kids.length}` : ''} >>`;
+        objs[nd.id] =
+          `<< /Title ${text(nd.title)} /Parent ${nd.up!.id} 0 R /Dest [${kids[nd.page]} 0 R /XYZ null null null]${i ? ` /Prev ${s[i - 1].id} 0 R` : ''}${i < s.length - 1 ? ` /Next ${s[i + 1].id} 0 R` : ''}${nd.kids.length ? ` /First ${nd.kids[0].id} 0 R /Last ${nd.kids[nd.kids.length - 1].id} 0 R /Count -${nd.kids.length}` : ''} >>`;
       }
-      objs[root] = `<< /Type /Outlines /First ${top.kids[0].id} 0 R /Last ${top.kids[top.kids.length - 1].id} 0 R /Count ${top.kids.length} >>`;
+      objs[root] =
+        `<< /Type /Outlines /First ${top.kids[0].id} 0 R /Last ${top.kids[top.kids.length - 1].id} 0 R /Count ${top.kids.length} >>`;
       marks = ` /Outlines ${root} 0 R`;
     }
-    const labels = this.labels.length ? ` /PageLabels << /Nums [${this.labels.map((l) => `${l.from} << /S /${l.style} /St ${l.start} >>`).join(' ')}] >>` : '';
-    objs[catalog] = `<< /Type /Catalog /Pages ${tree} 0 R${marks}${labels}${this.info.lang ? ` /Lang (${this.info.lang.replace(/[^\w-]/g, '')})` : ''} >>`;
+    const labels = this.labels.length
+      ? ` /PageLabels << /Nums [${this.labels.map((l) => `${l.from} << /S /${l.style} /St ${l.start} >>`).join(' ')}] >>`
+      : '';
+    objs[catalog] =
+      `<< /Type /Catalog /Pages ${tree} 0 R${marks}${labels}${this.info.lang ? ` /Lang (${this.info.lang.replace(/[^\w-]/g, '')})` : ''} >>`;
     const info = add(`<< /Title ${text(this.info.title)} /Author ${text(this.info.author)} /Producer (Folio) >>`);
     // all of it in a row
-    const parts = [];
+    const parts: Uint8Array[] = [];
     let at = 0;
-    const put = (b) => {
+    const put = (b: string | Uint8Array) => {
       const x = typeof b === 'string' ? enc.encode(b) : b;
       parts.push(x);
       at += x.length;
     };
     put('%PDF-1.7\n%\u00e2\u00e3\n');
-    const where = [];
+    const where: number[] = [];
     let sum = 2166136261;
     for (let i = 1; i < objs.length; i++) {
       where[i] = at;
-      const o = objs[i];
+      const o = objs[i]!;
       if (typeof o === 'string') put(`${i} 0 obj\n${o}\nendobj\n`);
       else {
         put(`${i} 0 obj\n${o.dict}\nstream\n`);
@@ -399,8 +605,15 @@ export class Pdf {
       }
     }
     const x = at;
-    const id = (hex4(sum >>> 16) + hex4(sum & 65535) + hex4(at & 65535) + hex4(objs.length & 65535)).repeat(2).slice(0, 32);
-    put(`xref\n0 ${objs.length}\n0000000000 65535 f \n${where.slice(1).map((v) => `${String(v).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length} /Root ${catalog} 0 R /Info ${info} 0 R /ID [<${id}> <${id}>] >>\nstartxref\n${x}\n%%EOF\n`);
+    const id = (hex4(sum >>> 16) + hex4(sum & 65535) + hex4(at & 65535) + hex4(objs.length & 65535))
+      .repeat(2)
+      .slice(0, 32);
+    put(
+      `xref\n0 ${objs.length}\n0000000000 65535 f \n${where
+        .slice(1)
+        .map((v) => `${String(v).padStart(10, '0')} 00000 n \n`)
+        .join('')}trailer\n<< /Size ${objs.length} /Root ${catalog} 0 R /Info ${info} 0 R /ID [<${id}> <${id}>] >>\nstartxref\n${x}\n%%EOF\n`,
+    );
     const out = new Uint8Array(at);
     let o = 0;
     for (const p of parts) {

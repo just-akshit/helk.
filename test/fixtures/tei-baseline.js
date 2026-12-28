@@ -2,11 +2,11 @@
 // reading files of The Greek Library: who speaks, which line it is, what the editor added or struck out, is all said there.
 // Plays and poems go through plays.js, so that they look like the same from anywhere else.
 
-import { B, I, LNUM, SUP } from '../../src/type/faces.js';
+import { B, I, LNUM, SUP } from '../../src/type/faces.ts';
 import { parse, one, all, textOf } from '../../src/type/markup.ts';
 import { isDta, readDta } from '../../src/type/dta.ts';
 import { flat, longNames, nameOf, settle, speakersIn } from '../../src/type/plays.js';
-import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from '../../src/type/prose.js';
+import { bookName, braced, flow, isVerse, parted, spaced, SPACED } from '../../src/type/prose.ts';
 export { bookName };
 import { open, quoted, tongue } from '../../src/type/txt.ts';
 

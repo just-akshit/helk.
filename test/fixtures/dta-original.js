@@ -2,10 +2,10 @@
 // archive's own. Every line and page of the print is marked in it, what is spaced out, slanted or set in another type, notes that run
 // on over the page. Here it becomes a book again: lines and pages closed up, the page's number in the margin.
 
-import { B, I, LNUM, SC, SUB, SUP, WIDE } from '../../src/type/faces.js';
+import { B, I, LNUM, SC, SUB, SUP, WIDE } from '../../src/type/faces.ts';
 import { all, one, textOf } from '../../src/type/markup.ts';
 import { asPlay, longNames, nameOf, namesIn, rolesOf } from '../../src/type/plays.js';
-import { bookName, parted } from '../../src/type/prose.js';
+import { bookName, parted } from '../../src/type/prose.ts';
 import { open, quoted, tongue } from '../../src/type/txt.ts';
 
 const line = (s) => s.replace(/\s+/g, ' ').trim();

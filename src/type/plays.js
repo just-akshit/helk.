@@ -10,7 +10,7 @@
 // How they look is the compositor's business (compose.js: manner, rowsOf).
 
 import { castOf } from './casts.ts';
-import { I } from './faces.js';
+import { I } from './faces.ts';
 import { restore } from './scenes.ts';
 
 export const flat = (s) => s.normalize('NFD').replace(/[\p{M}\s.,:·'’()\[\]〈〉⟨⟩<>_*-]+/gu, '').toLowerCase().replace(/ς/g, 'σ');

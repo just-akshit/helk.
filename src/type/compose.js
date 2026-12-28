@@ -6,13 +6,13 @@
 // a compositor would, and only if none can be the page stays a line short. Notes stand at the foot, in smaller type, and
 // go on over the page if they are long.
 
-import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.js';
+import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.ts';
 import { grounds, frame } from './grounds.ts';
 import { nice } from './txt.ts';
 import { greekHead, greekNames } from './greeknames.ts';
 import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
 import { breakLines, fill, FORCED, NEVER } from './lines.ts';
-import { Pdf } from './pdf.js';
+import { Pdf } from './pdf.ts';
 import { RTL, goesRight, leftward } from './rtl.ts';
 import { bar, ornament, rule } from './ornaments.ts';
 

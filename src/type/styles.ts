@@ -3,9 +3,217 @@
 // Beside them a cabinet of curiosities: how a page looked before there were books like ours. Each says for which texts it is
 // (`suits`), and `easy` is what it becomes when it should only be looked at like that, not deciphered.
 
-import { eraOf } from './era.ts';
+import { eraOf, type EraStory } from './era.ts';
 
-const base = {
+export interface TypeDef {
+  name: string;
+  xh: number;
+  greek?: string;
+  greekScale?: number;
+  plain?: boolean;
+}
+
+export interface FaceSpec {
+  r: string;
+  i?: string;
+  b?: string | null;
+  d?: string;
+  greek?: string | null;
+  greekScale?: number;
+  spare?: string[];
+  holes?: string;
+  roman?: boolean | 'greek';
+  plain?: boolean;
+  mono?: boolean;
+}
+
+export interface HeadStyle {
+  size: number;
+  up?: number;
+  track?: number;
+  foot?: number;
+  side?: number;
+  folio?: number;
+  i?: number;
+  rule?: number;
+  d?: number;
+  bar?: number;
+}
+
+export interface OpeningPart {
+  size: number;
+  track?: number;
+  after?: number;
+  i?: number;
+  d?: number;
+  up?: number;
+}
+
+export interface OpeningStyle {
+  sink?: number;
+  left?: number;
+  number?: OpeningPart;
+  title?: OpeningPart;
+  rule?: string | null;
+  after?: number;
+}
+
+export interface HeadRule {
+  size?: number;
+  i?: number;
+  d?: number;
+  b?: number;
+  up?: number;
+  track?: number;
+  wide?: number;
+  left?: number;
+  before?: number;
+  after?: number;
+}
+
+export interface TitleStyle {
+  size: number;
+  track?: number;
+  at: number;
+  d?: number;
+  left?: number;
+  up?: number;
+  subI?: number;
+  device?: string;
+  authorFirst?: number;
+  bar?: number;
+}
+
+export interface PoemOverride {
+  columns?: number;
+  measure?: number;
+  inner?: number;
+  size?: number;
+  verse?: number;
+}
+
+export interface StyleBase {
+  page: [number, number];
+  measure: number;
+  depth: number;
+  top: number;
+  inner: number;
+  size: number;
+  lead: number;
+  noteSize: number;
+  space: number;
+  stop: number;
+  thin: number;
+  indent: number;
+  indentFirst: boolean;
+  indentAll: boolean;
+  apart: number;
+  justify: boolean;
+  hyphens: boolean;
+  hyphenCost: number;
+  hang: number;
+  give: number;
+  verse: number;
+  leadCaps: boolean;
+  initial: number;
+  recto: boolean;
+  quietOpening: boolean;
+  head: string;
+  headLeft: string;
+  folioLining: boolean;
+  leaders: boolean;
+  noteRule: string;
+  breakMark: string;
+}
+
+export interface StyleStoryBlock {
+  k?: string;
+  runs?: { t?: string }[];
+  join?: boolean;
+  open?: boolean;
+  cls?: string;
+}
+
+export interface StyleStory extends Omit<EraStory, 'blocks' | 'notes' | 'year'> {
+  blocks?: StyleStoryBlock[];
+  notes?: Map<string, StyleStoryBlock[]>;
+  year?: number | '';
+  greek?: number;
+  play?: boolean;
+}
+
+export interface StyleDef extends Partial<StyleBase> {
+  suits?: (s: StyleStory) => boolean;
+  hidden?: boolean;
+  type?: string;
+  heading?: string;
+  faces?: FaceSpec;
+  typeName?: string | Record<string, string>;
+  headStyle?: HeadStyle;
+  opening?: OpeningStyle;
+  heads?: HeadRule[];
+  title?: TitleStyle;
+  paper?: string;
+  ground?: string;
+  ink?: readonly [number, number, number];
+  red?: readonly [number, number, number];
+  sigla?: number;
+  secs?: number;
+  greekNames?: boolean;
+  lower?: boolean;
+  front?: string;
+  running?: boolean;
+  columns?: number;
+  gutter?: number;
+  poem?: PoemOverride;
+  nospace?: boolean;
+  paragraphos?: boolean;
+  unquoted?: boolean | 'greek';
+  numerals?: string | null;
+  noHyphen?: boolean;
+  notes?: string;
+  ekthesis?: number;
+  longs?: boolean;
+  touch?: boolean;
+  noCaps?: boolean;
+  frame?: boolean;
+  catchword?: boolean;
+  emph?: string;
+  lowQuotes?: boolean;
+  hand?: boolean;
+  under?: boolean;
+  noSmall?: boolean;
+  fixed?: boolean;
+  typed?: boolean;
+  numbers?: string;
+  columnar?: string;
+  han0?: string;
+  easy?: Partial<StyleDef>;
+}
+
+export interface StyleChoice {
+  style?: string;
+  easy?: boolean;
+  type?: string;
+  size?: number;
+  lead?: number;
+  wide?: number;
+  even?: boolean;
+  spaced?: boolean;
+  endnotes?: boolean;
+  head?: boolean;
+  hyphens?: boolean;
+}
+
+export interface ResolvedLook extends Omit<StyleBase, 'notes'>, Omit<StyleDef, keyof StyleBase | 'easy' | 'faces'> {
+  id: string;
+  faces: FaceSpec | Record<string, never>;
+  k?: { size: number; lead: number; wide: number };
+  easy?: boolean;
+  han?: boolean;
+}
+
+const base: StyleBase = {
   page: [130, 204], // mm
   measure: 96,
   depth: 158, // of the type, without its running head
@@ -39,7 +247,7 @@ const base = {
   breakMark: 'star',
 };
 /** The faces a book may be set in: how large each looks (its x-height), and which Greek stands beside it. */
-export const TYPES = {
+export const TYPES: Record<string, TypeDef> = {
   garamond: { name: 'EB Garamond', xh: 0.406 },
   source: { name: 'Source Serif', xh: 0.5, greek: 'didot-r', greekScale: 1.08 },
   basker: { name: 'Libre Baskerville', xh: 0.53, greek: 'porson-r', greekScale: 1.27 },
@@ -52,12 +260,19 @@ export const TYPES = {
   courier: { name: 'Courier Prime', xh: 0.451, greek: 'didot-r', greekScale: 0.98 },
 };
 // (plain: cut before there was a bold)
-const face = (n, more) => ({ r: n + '-r', i: n === 'courier' ? 'courier-r' : n + '-i', b: TYPES[n].plain ? null : n + '-b', greek: TYPES[n].greek || null, greekScale: TYPES[n].greekScale || 1, ...more });
+const face = (n: string, more?: Partial<FaceSpec> | null): FaceSpec => ({
+  r: n + '-r',
+  i: n === 'courier' ? 'courier-r' : n + '-i',
+  b: TYPES[n].plain ? null : n + '-b',
+  greek: TYPES[n].greek || null,
+  greekScale: TYPES[n].greekScale || 1,
+  ...more,
+});
 
-const greek = (s) => (s.greek || 0) > 0.5;
-const ancient = (s) => /^(?:la|grc)\b/.test(s.lang || '') && !s.han;
+const greek = (s: StyleStory): boolean => (s.greek || 0) > 0.5;
+const ancient = (s: StyleStory): boolean => /^(?:la|grc)\b/.test(s.lang || '') && !s.han;
 // the first is a novel as it is printed now
-export const STYLES = {
+export const STYLES: Record<string, StyleDef> = {
   novel: {
     ...base,
     type: 'garamond',
@@ -68,7 +283,13 @@ export const STYLES = {
     lead: 1.26,
     folioLining: false,
     headStyle: { size: 0.72, up: 1, track: 0.12, foot: 1 },
-    opening: { sink: 4.5, number: { size: 1.05, track: 0.02, after: 0.5 }, title: { size: 1.75, i: 1 }, rule: null, after: 2.6 },
+    opening: {
+      sink: 4.5,
+      number: { size: 1.05, track: 0.02, after: 0.5 },
+      title: { size: 1.75, i: 1 },
+      rule: null,
+      after: 2.6,
+    },
     heads: [{}, { size: 1, i: 1, before: 2, after: 1 }, { size: 1, i: 1, before: 1, after: 1 }],
     title: { size: 2.6, track: 0.01, at: 0.2 },
   },
@@ -83,7 +304,14 @@ export const STYLES = {
     size: 9.8,
     lead: 1.46,
     headStyle: { size: 0.78, side: 1, folio: 0.84 },
-    opening: { left: 1, sink: 2.2, number: { size: 1.1, d: 1, after: 0.3 }, title: { size: 2.4, d: 1 }, rule: null, after: 2.6 },
+    opening: {
+      left: 1,
+      sink: 2.2,
+      number: { size: 1.1, d: 1, after: 0.3 },
+      title: { size: 2.4, d: 1 },
+      rule: null,
+      after: 2.6,
+    },
     heads: [{}, { size: 1.18, d: 1, left: 1, before: 1, after: 0 }, { size: 1, d: 1, left: 1, before: 1, after: 0 }],
     title: { size: 3, d: 1, left: 1, at: 0.12 },
   },
@@ -102,7 +330,14 @@ export const STYLES = {
     hyphens: false,
     apart: 0.5,
     headStyle: { size: 0.78, side: 1, foot: 1 },
-    opening: { left: 1, sink: 1, number: { size: 4.4, d: 1, after: 1 }, title: { size: 1.75, d: 1 }, rule: null, after: 2 },
+    opening: {
+      left: 1,
+      sink: 1,
+      number: { size: 4.4, d: 1, after: 1 },
+      title: { size: 1.75, d: 1 },
+      rule: null,
+      after: 2,
+    },
     heads: [{}, { size: 1.04, d: 1, left: 1, before: 1, after: 0 }, { size: 1, b: 1, left: 1, before: 1, after: 0 }],
     title: { size: 3.2, d: 1, left: 1, at: 0.1 },
     breakMark: 'none',
@@ -119,7 +354,13 @@ export const STYLES = {
     leadCaps: true,
     initial: 2,
     headStyle: { size: 0.76, up: 1, track: 0.1 },
-    opening: { sink: 3.6, number: { size: 0.95, up: 1, track: 0.14, after: 0.6 }, title: { size: 1.3, up: 1, track: 0.09 }, rule: null, after: 2 },
+    opening: {
+      sink: 3.6,
+      number: { size: 0.95, up: 1, track: 0.14, after: 0.6 },
+      title: { size: 1.3, up: 1, track: 0.09 },
+      rule: null,
+      after: 2,
+    },
     heads: [{}, { size: 0.9, up: 1, track: 0.08, before: 2, after: 1 }, { size: 1, i: 1, before: 1, after: 1 }],
     title: { size: 2, up: 1, track: 0.08, at: 0.16 },
     noteRule: 'short',
@@ -142,7 +383,13 @@ export const STYLES = {
     initial: 3,
     leadCaps: true,
     headStyle: { size: 0.98, i: 1 },
-    opening: { sink: 3, number: { size: 1.1, up: 1, track: 0.12, after: 0.5 }, title: { size: 1.4, up: 1, track: 0.06 }, rule: null, after: 1.8 },
+    opening: {
+      sink: 3,
+      number: { size: 1.1, up: 1, track: 0.12, after: 0.5 },
+      title: { size: 1.4, up: 1, track: 0.06 },
+      rule: null,
+      after: 1.8,
+    },
     heads: [{}, { size: 1.12, i: 1, before: 1, after: 1 }, { size: 1, i: 1, before: 1, after: 0 }],
     title: { size: 2.3, up: 1, track: 0.07, at: 0.14, subI: 1, device: 'fleuron' },
     breakMark: 'stars',
@@ -170,7 +417,13 @@ export const STYLES = {
     folioLining: false,
     noteSize: 0.76,
     headStyle: { size: 0.94, up: 1, track: 0.17, folio: 1 },
-    opening: { sink: 2.4, number: { size: 0.96, up: 1, track: 0.14, after: 0.6 }, title: { size: 1.22, up: 1, track: 0.16 }, rule: null, after: 1.8 },
+    opening: {
+      sink: 2.4,
+      number: { size: 0.96, up: 1, track: 0.14, after: 0.6 },
+      title: { size: 1.22, up: 1, track: 0.16 },
+      rule: null,
+      after: 1.8,
+    },
     heads: [{}, { size: 0.96, up: 1, track: 0.12, before: 2, after: 1 }, { size: 1, wide: 1, before: 1, after: 1 }],
     title: { size: 1.8, up: 1, track: 0.14, at: 0.2, authorFirst: 1 },
     breakMark: 'none',
@@ -192,7 +445,13 @@ export const STYLES = {
     leadCaps: true,
     leaders: true,
     headStyle: { size: 0.84, up: 1, track: 0.09, rule: 1, folio: 0.98 },
-    opening: { sink: 3.4, number: { size: 1.02, up: 1, track: 0.1, after: 0.5 }, title: { size: 1.26, up: 1, track: 0.07 }, rule: 'short', after: 1.8 },
+    opening: {
+      sink: 3.4,
+      number: { size: 1.02, up: 1, track: 0.1, after: 0.5 },
+      title: { size: 1.26, up: 1, track: 0.07 },
+      rule: 'short',
+      after: 1.8,
+    },
     heads: [{}, { size: 1.04, up: 1, track: 0.07, before: 2, after: 1 }, { size: 1, wide: 1, before: 2, after: 1 }],
     title: { size: 2, up: 1, track: 0.07, at: 0.16, device: 'swelled' },
     noteRule: 'short',
@@ -200,13 +459,24 @@ export const STYLES = {
   },
 };
 
-const latin = (s) => !greek(s) && !s.han && !/^(?:he|yi|ar|fa|ur|ko|ja)\b/.test(s.lang || '');
-const german = (s) => /^de/.test(s.lang || '') && !s.han;
-const chinese = (s) => !!s.han;
-const RED = [0.6, 0.13, 0.08];
-const plainHeads = { lower: true, top: 20, head: 'none', front: 'none', running: true, breakMark: 'none', indent: 0, folioLining: true, headStyle: { size: 1 }, opening: { title: { size: 1.3, after: 1 }, number: { size: 1 }, sink: 0, after: 1 } };
+const latin = (s: StyleStory): boolean => !greek(s) && !s.han && !/^(?:he|yi|ar|fa|ur|ko|ja)\b/.test(s.lang || '');
+const german = (s: StyleStory): boolean => /^de/.test(s.lang || '') && !s.han;
+const chinese = (s: StyleStory): boolean => !!s.han;
+const RED: readonly [number, number, number] = [0.6, 0.13, 0.08];
+const plainHeads: Partial<StyleDef> = {
+  lower: true,
+  top: 20,
+  head: 'none',
+  front: 'none',
+  running: true,
+  breakMark: 'none',
+  indent: 0,
+  folioLining: true,
+  headStyle: { size: 1 },
+  opening: { title: { size: 1.3, after: 1 }, number: { size: 1 }, sink: 0, after: 1 },
+};
 
-export const CURIOS = {
+export const CURIOS: Record<string, StyleDef> = {
   // a book roll of about AD 100: capitals, one after another, in narrow columns
   roll: {
     ...base,
@@ -291,7 +561,12 @@ export const CURIOS = {
     paper: 'laid',
     heads: [{}, { size: 1, before: 1, after: 0 }, { size: 1, before: 1, after: 0 }],
     // (its numbers in figures, its letters not joined)
-    easy: { faces: { r: 'textura-r', spare: ['fraktur-r'], holes: '#$%()+0123456789<=>[]{}', plain: true }, longs: false, lead: 1.14, numerals: null },
+    easy: {
+      faces: { r: 'textura-r', spare: ['fraktur-r'], holes: '#$%()+0123456789<=>[]{}', plain: true },
+      longs: false,
+      lead: 1.14,
+      numerals: null,
+    },
   },
   // Alcalá, 1514: the first Greek of the New Testament in print
   alcala: {
@@ -344,7 +619,13 @@ export const CURIOS = {
     initial: 3,
     leadCaps: true,
     headStyle: { size: 1.02, i: 1 },
-    opening: { sink: 1.6, number: { size: 1.2, up: 1, track: 0.12, after: 0.4 }, title: { size: 1.4, i: 1 }, rule: 'full', after: 1.4 },
+    opening: {
+      sink: 1.6,
+      number: { size: 1.2, up: 1, track: 0.12, after: 0.4 },
+      title: { size: 1.4, i: 1 },
+      rule: 'full',
+      after: 1.4,
+    },
     heads: [{}, { size: 1.1, i: 1, before: 1, after: 1 }, { size: 1, i: 1, before: 1, after: 0 }],
     title: { size: 2.5, up: 1, track: 0.09, at: 0.12, subI: 1, device: 'fleuron' },
     breakMark: 'stars',
@@ -420,7 +701,14 @@ export const CURIOS = {
     apart: 0.5,
     justify: false,
     headStyle: { size: 0.84, d: 1, side: 1, bar: 1 },
-    opening: { left: 1, sink: 0.4, number: { size: 1.3, d: 1, after: 0 }, title: { size: 2.1, d: 1 }, rule: 'bar', after: 1.6 },
+    opening: {
+      left: 1,
+      sink: 0.4,
+      number: { size: 1.3, d: 1, after: 0 },
+      title: { size: 2.1, d: 1 },
+      rule: 'bar',
+      after: 1.6,
+    },
     heads: [{}, { size: 1.12, d: 1, left: 1, before: 1, after: 0 }, { size: 1, d: 1, left: 1, before: 1, after: 0 }],
     title: { size: 3.8, d: 1, left: 1, at: 0.24, bar: 1 },
     breakMark: 'none',
@@ -471,27 +759,28 @@ export const CURIOS = {
 
 const DATED = /\b(?:jan|jän|feb|mar|mär|apr|ma[iy]|jun|jul|aug|sep|o[ck]t|nov|de[cz])[a-zä]*\b|^\W*(?:den|am|the)?\s*\d{1,2}\.\s*\d{1,2}\./i;
 /** Which style becomes a text best, by itself: one of its own time, never a curiosity. */
-export function suggest(story) {
+export function suggest(story: StyleStory): string {
   if (greek(story) || ancient(story)) return 'critical';
   if (!story.blocks) return 'novel'; // (only its language is known: a book in a style there is no longer, js/ui-type.js)
-  const era = eraOf(story);
+  const era = eraOf(story as EraStory);
   if (era === 'early') return /^en/.test(story.lang || '') ? 'press' : 'classic';
   if (era === 'old') return 'antique';
   const b = story.blocks;
-  const said = (x) => (x.runs || []).map((r) => r.t || '').join('');
+  const said = (x: StyleStoryBlock) => (x.runs || []).map((r) => r.t || '').join('');
   const heads = b.filter((x) => x.k === 'h' && !x.join);
   const inner = heads.filter((x) => !x.open);
   const words = b.reduce((n, x) => n + said(x).length, 0) / 6;
-  const notes = story.notes.size;
+  const notes = story.notes?.size ?? 0;
   const tables = b.filter((x) => x.k === 'table').length;
   const code = b.filter((x) => x.k === 'pre').length;
   const plain = b.filter((x) => x.k === 'p');
   const talk = plain.filter((x) => /^[„“"«»‚‘—–]/.test(said(x))).length / (plain.length || 1);
-  const per = (n) => (10000 * n) / (words + 1); // in ten thousand words
+  const per = (n: number) => (10000 * n) / (words + 1); // in ten thousand words
   // (a play whose lines were set as tables)
   if (tables + code > 100 && tables + code > 0.4 * plain.length) return 'classic';
   // (a play or a poem: verse wants a page of its own kind)
-  if (story.play || plain.filter((x) => x.cls === 'verse').length > 0.6 * plain.length) return plain.filter((x) => x.cls === 'verse').length > 0.3 * plain.length ? 'classic' : 'novel';
+  if (story.play || plain.filter((x) => x.cls === 'verse').length > 0.6 * plain.length)
+    return plain.filter((x) => x.cls === 'verse').length > 0.3 * plain.length ? 'classic' : 'novel';
   // (something about computers, a manual)
   if (code > 3 && per(code) > 6) return 'modern';
   if ((tables > 5 && per(tables) > 3) || (notes > 60 && per(notes) > 30)) return 'essay';
@@ -512,20 +801,37 @@ export const START = { size: 2, lead: 1, wide: 1 };
  * All there is to know for a book: choice { style, easy, type, size, lead, wide (steps; see START), even, spaced, endnotes,
  * head, hyphens (true, false, or nothing: the style's own) }.
  */
-export function lookFor(choice, story) {
-  const asked = STYLES[choice.style] || CURIOS[choice.style];
-  const id = asked && (!asked.suits || asked.suits(story)) ? choice.style : suggest(story);
+export function lookFor(choice: StyleChoice, story: StyleStory): ResolvedLook {
+  const asked = choice.style ? STYLES[choice.style] || CURIOS[choice.style] : undefined;
+  const id = choice.style && asked && (!asked.suits || asked.suits(story)) ? choice.style : suggest(story);
   const own = STYLES[id] || CURIOS[id];
-  let look = { ...base, ...own, id };
-  if (choice.easy && own.easy) look = { ...look, ...own.easy };
+  const { easy: _ownEasy, ...ownRest } = own;
+  let look: ResolvedLook = { ...base, ...ownRest, id, faces: ownRest.faces || {} };
+  if (choice.easy && own.easy) {
+    const { easy: _nestedEasy, ...easyRest } = own.easy;
+    look = { ...look, ...easyRest };
+  }
   if (look.poem && story.blocks) {
     const p = story.blocks.filter((b) => b.k === 'p');
     if (p.filter((b) => b.cls === 'verse').length > 0.6 * p.length) look = { ...look, ...look.poem };
   }
-  if (look.columnar) return { ...look, k: { size: SIZES[choice.size ?? START.size], lead: LEADS[choice.lead ?? START.lead], wide: WIDTHS[choice.wide ?? START.wide] }, easy: !!choice.easy, faces: {} };
+  if (look.columnar)
+    return {
+      ...look,
+      k: {
+        size: SIZES[choice.size ?? START.size],
+        lead: LEADS[choice.lead ?? START.lead],
+        wide: WIDTHS[choice.wide ?? START.wide],
+      },
+      easy: !!choice.easy,
+      faces: {},
+    };
   if (look.type) {
-    const t = STYLES[id] && TYPES[choice.type] ? choice.type : look.type;
-    look.faces = face(t, look.heading ? { d: t === look.type ? look.heading : t + (TYPES[t].plain ? '-r' : '-b') } : null);
+    const t = STYLES[id] && choice.type && TYPES[choice.type] ? choice.type : look.type;
+    look.faces = face(
+      t,
+      look.heading ? { d: t === look.type ? look.heading : t + (TYPES[t].plain ? '-r' : '-b') } : null,
+    );
     look.size *= (TYPES[look.type].xh / TYPES[t].xh) ** 0.92;
     look.typeName = TYPES[t].name;
     look.type = t;
@@ -539,7 +845,8 @@ export function lookFor(choice, story) {
   look.measure = Math.min(look.measure * (w * (s > 1.1 && w >= 1 ? 1.04 : 1)), look.page[0] - 16);
   look.depth = Math.min(look.depth * (w > 1 ? 1.03 : w < 1 ? 0.95 : 1), look.page[1] - look.top - 18);
   if (choice.even !== undefined && !look.fixed && !look.hand) look.justify = choice.even;
-  if (choice.spaced !== undefined && STYLES[id]) (look.apart = choice.spaced ? look.apart || 0.5 : 0), (look.indent = choice.spaced ? 0 : look.indent || 1.2);
+  if (choice.spaced !== undefined && STYLES[id])
+    (look.apart = choice.spaced ? look.apart || 0.5 : 0), (look.indent = choice.spaced ? 0 : look.indent || 1.2);
   if (look.apart && look.indent && STYLES[id]) look.indent = 0;
   if (choice.endnotes !== undefined && look.notes !== 'end') look.notes = choice.endnotes ? 'end' : 'foot';
   if (choice.head === false) look.head = look.head === 'none' ? 'none' : 'folio';

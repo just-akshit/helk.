@@ -4,10 +4,13 @@
 
 import { greekNumber } from './letters.ts';
 import { OURS, RTL, goesRight, seen } from './rtl.ts';
+
 const dec = new TextDecoder();
 
-export async function inflate(bytes, how = 'gzip') {
-  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream(how))).arrayBuffer());
+export async function inflate(bytes: Uint8Array | ArrayBuffer, how: CompressionFormat = 'gzip'): Promise<Uint8Array> {
+  return new Uint8Array(
+    await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream(how))).arrayBuffer(),
+  );
 }
 
 /** What the words are to look like (added up). */
@@ -22,10 +25,100 @@ export const WIDE = 128; // spaced out
 export const DISP = 256; // the face for headings, where a book has one of its own
 export const INIT = 512; // … and for its initials
 
-const num = (o) => new Map(Object.entries(o || {}).map(([k, v]) => [+k, v]));
+export interface KernSubtable {
+  p?: Record<string, number>;
+  a?: Record<number, number>;
+  b?: Record<number, number>;
+  v?: number[][];
+}
+
+export interface FaceMeta {
+  upem: number;
+  asc: number;
+  desc: number;
+  xh: number;
+  cap: number;
+  map?: Record<string, number>;
+  adv: number[];
+  sc?: Record<string, number>;
+  os?: Record<string, number>;
+  sup?: Record<string, number>;
+  liga: Record<string, number>;
+  alt?: Record<string, number>;
+  lead: number;
+  into?: number[];
+  out?: number[];
+  fina?: Record<string, number>;
+  vert?: Record<string, number>;
+  kern: KernSubtable[][];
+  marks?: Record<number, Record<number, [number, number]>> | null;
+}
+
+export interface ShapeRun {
+  face: Face;
+  size: number;
+  rise: number;
+  g: number[];
+  x: number[];
+  t: string[];
+  up?: number[];
+  dx?: number;
+}
+
+export interface ShapedWord {
+  runs: ShapeRun[];
+  w: number;
+}
+
+export interface CaseOptions {
+  r: Face;
+  i?: Face | null;
+  b?: Face | null;
+  d?: Face | null;
+  db?: Face | null;
+  greek?: Face | null;
+  greekScale?: number;
+  spare?: Face[];
+  han?: Map<number, Face> | null;
+  kai?: Map<number, Face> | null;
+  init?: Face | null;
+  plain?: boolean;
+  holes?: string;
+  roman?: boolean | 'greek';
+  mono?: boolean;
+  chinese?: boolean;
+}
+
+type PutFn = (face: Face, g: number, size: number, rise: number, says: string, more?: number) => void;
+
+const num = (o?: Record<string, number>): Map<number, number> =>
+  new Map(Object.entries(o || {}).map(([k, v]) => [+k, v]));
 
 export class Face {
-  constructor(name, meta, ttf) {
+  name: string;
+  ttf: Uint8Array;
+  upem: number;
+  asc: number;
+  desc: number;
+  xh: number;
+  cap: number;
+  map: Map<number, number>;
+  adv: number[];
+  sc: Map<number, number>;
+  os: Map<number, number>;
+  sup: Map<number, number>;
+  liga: Map<number, [number[], number][]>;
+  alt: Map<number, number>;
+  lead: number;
+  into: Set<number> | undefined;
+  out: Set<number>;
+  fina: Map<number, number>;
+  vert: Map<number, number>;
+  kernTables: KernSubtable[][];
+  marks: Record<number, Record<number, [number, number]>> | null;
+  kerns: Map<number, number>;
+
+  constructor(name: string, meta: FaceMeta, ttf: Uint8Array) {
     this.name = name;
     this.ttf = ttf;
     this.upem = meta.upem;
@@ -59,11 +152,11 @@ export class Face {
     this.kerns = new Map();
   }
 
-  has(cp) {
+  has(cp: number): boolean {
     return this.map.has(cp);
   }
 
-  kern(a, b) {
+  kern(a: number, b: number): number {
     const key = a * 65536 + b;
     let v = this.kerns.get(key);
     if (v !== undefined) return v;
@@ -76,9 +169,9 @@ export class Face {
           v += x;
           break;
         }
-        const c = s.a[a];
+        const c = s.a![a];
         if (c === undefined) continue;
-        v += s.v[c]?.[s.b[b] || 0] || 0;
+        v += s.v![c]?.[s.b![b] || 0] || 0;
         break;
       }
     }
@@ -87,15 +180,15 @@ export class Face {
   }
 }
 
-const opened = new Map();
+const opened = new Map<string, Promise<Face>>();
 /** The face `name`, fetched once. `read(name)` gives the file's bytes. */
-export function openFace(name, read) {
+export function openFace(name: string, read: (name: string) => Promise<Uint8Array | ArrayBuffer>): Promise<Face> {
   let p = opened.get(name);
   if (!p) {
     p = (async () => {
       const b = await inflate(await read(name));
       const n = new DataView(b.buffer, b.byteOffset).getUint32(0, true);
-      return new Face(name, JSON.parse(dec.decode(b.subarray(4, 4 + n))), b.slice(4 + n));
+      return new Face(name, JSON.parse(dec.decode(b.subarray(4, 4 + n))) as FaceMeta, b.slice(4 + n));
     })();
     opened.set(name, p);
     p.catch(() => opened.delete(name));
@@ -104,22 +197,81 @@ export function openFace(name, read) {
 }
 
 /** The same word by another sign, where a face has only that. */
-export const OTHER = new Map([...'爲為顔顏讬託昬昏飈飆麏麇釒金絶絕衆眾羣群峯峰逈迥裏裡床牀啓啟强強说說秘祕叙敘减減决決凉涼净淨况況鉤鈎卻却厩廄'.matchAll(/(.)(.)/gu)].flatMap(([, a, b]) => [[a.codePointAt(0), b.codePointAt(0)], [b.codePointAt(0), a.codePointAt(0)]]));
+export const OTHER = new Map<number, number>(
+  [
+    ...'爲為顔顏讬託昬昏飈飆麏麇釒金絶絕衆眾羣群峯峰逈迥裏裡床牀啓啟强強说說秘祕叙敘减減决決凉涼净淨况況鉤鈎卻却厩廄'.matchAll(
+      /(.)(.)/gu,
+    ),
+  ].flatMap(([, a, b]): [number, number][] => [
+    [a.codePointAt(0)!, b.codePointAt(0)!],
+    [b.codePointAt(0)!, a.codePointAt(0)!],
+  ]),
+);
 /** Chinese signs, and what stands among them. */
-export const isHan = (c) => (c >= 0x2e80 && c < 0xa000) || (c >= 0xf900 && c < 0xfb00) || (c >= 0xfe30 && c < 0xfe50) || (c >= 0xff00 && c < 0xfff0) || (c >= 0x20000 && c < 0x32000);
+export const isHan = (c: number): boolean =>
+  (c >= 0x2e80 && c < 0xa000) ||
+  (c >= 0xf900 && c < 0xfb00) ||
+  (c >= 0xfe30 && c < 0xfe50) ||
+  (c >= 0xff00 && c < 0xfff0) ||
+  (c >= 0x20000 && c < 0x32000);
 /** Chinese signs in a book that isn't: brackets an editor put round a word, a wide hyphen. */
-export const LATIN = new Map([[0x3008, 0x27e8], [0x3009, 0x27e9], [0x2329, 0x27e8], [0x232a, 0x27e9], [0xff0d, 0x2d]]);
-const isGreek = (c) => (c >= 0x370 && c < 0x400) || (c >= 0x1f00 && c < 0x2000);
+export const LATIN = new Map<number, number>([
+  [0x3008, 0x27e8],
+  [0x3009, 0x27e9],
+  [0x2329, 0x27e8],
+  [0x232a, 0x27e9],
+  [0xff0d, 0x2d],
+]);
+const isGreek = (c: number): boolean => (c >= 0x370 && c < 0x400) || (c >= 0x1f00 && c < 0x2000);
 // small capitals of a face without them: capitals, a little smaller
 const SMALL = 0.78;
-const STOPS = new Set(Array.from('.,;·’', (c) => c.codePointAt(0)));
+const STOPS = new Set<number>(Array.from('.,;·’', (c) => c.codePointAt(0)!));
 const RAISE = { sup: 0.36, size: 0.62 };
 
 /**
  * The faces an edition is set in: roman, italic, bold, a Greek of its own, and what stands in where a sign is missing.
  */
 export class Case {
-  constructor({ r, i, b, d = null, db = null, greek = null, greekScale = 1, spare = [], han = null, kai = null, init = null, plain = false, holes = '', roman = false, mono = false, chinese = false }) {
+  chinese: boolean;
+  r: Face;
+  i: Face;
+  b: Face;
+  d: Face | null;
+  db: Face | null;
+  greek: Face | null;
+  greekScale: number;
+  spare: Face[];
+  init: Face | null;
+  plain: boolean;
+  han: Map<number, Face> | null;
+  kai: Map<number, Face> | null;
+  words: Map<string, ShapedWord>;
+  missing: Map<number, number>;
+  holes: Set<number>;
+  mono: boolean;
+  roman: boolean | 'greek';
+  hanToo?: boolean;
+  fromRight?: boolean;
+  porson?: Face | boolean | null;
+
+  constructor({
+    r,
+    i,
+    b,
+    d = null,
+    db = null,
+    greek = null,
+    greekScale = 1,
+    spare = [],
+    han = null,
+    kai = null,
+    init = null,
+    plain = false,
+    holes = '',
+    roman = false,
+    mono = false,
+    chinese = false,
+  }: CaseOptions) {
     this.chinese = chinese;
     this.r = r;
     this.i = i || r;
@@ -135,32 +287,47 @@ export class Case {
     this.kai = kai || han;
     this.words = new Map();
     this.missing = new Map();
-    this.holes = new Set([...holes].map((c) => c.codePointAt(0))); // (signs the face has only a black box for)
+    this.holes = new Set([...holes].map((c) => c.codePointAt(0)!)); // (signs the face has only a black box for)
     this.mono = mono; // (Greek with one kind of accent)
     this.roman = roman; // (its figures are letters: numbers are written xiiij)
   }
 
-  faceFor(cp, style) {
+  faceFor(cp: number, style: number): Face | null {
     if (style & INIT && this.init && this.init.has(cp)) return this.init;
     if (this.han && (isHan(cp) || this.hanToo)) {
-      const f = (style & I ? this.kai : this.han).get(cp) || this.han.get(cp);
+      const f = (style & I ? this.kai : this.han)?.get(cp) || this.han.get(cp);
       if (f) return f;
     }
-    const own = style & DISP && this.d ? (style & B ? this.db : this.d) : style & B ? this.b : style & I ? this.i : this.r;
-    if ((isGreek(cp) || (this.porson && STOPS.has(cp))) && this.greek && !(style & B) && this.greek.has(cp)) return this.greek;
-    const has = (f) => f.has(cp) && !this.holes.has(cp);
+    const own =
+      style & DISP && this.d
+        ? style & B
+          ? this.db!
+          : this.d
+        : style & B
+          ? this.b
+          : style & I
+            ? this.i
+            : this.r;
+    if ((isGreek(cp) || (this.porson && STOPS.has(cp))) && this.greek && !(style & B) && this.greek.has(cp))
+      return this.greek;
+    const has = (f: Face) => f.has(cp) && !this.holes.has(cp);
     if (has(own)) return own;
     if (has(this.r)) return this.r;
     if (this.greek && this.greek.has(cp)) return this.greek; // (no bold of its own: it is set a little wider, below)
     const spare = this.spare.filter((f) => f.has(cp));
-    return spare.find((f) => style & B && /-b$/.test(f.name)) || spare.find((f) => !/^(?:hebrew|arabic)-b$/.test(f.name)) || spare[0] || null;
+    return (
+      spare.find((f) => Boolean(style & B) && /-b$/.test(f.name)) ||
+      spare.find((f) => !/^(?:hebrew|arabic)-b$/.test(f.name)) ||
+      spare[0] ||
+      null
+    );
   }
 
   /**
    * A piece of a word: { runs: [{ face, size (of the text's), rise, g: [sort…], x: [where it starts, em], t: [what it says] }], w }.
    * Kept, for the same word comes again and again.
    */
-  shape(text, style, track = 0, way = '') {
+  shape(text: string, style: number, track = 0, way = ''): ShapedWord {
     const key = way + (track ? track + '|' : '') + style + '\u0000' + text;
     let s = this.words.get(key);
     if (s) return s;
@@ -171,15 +338,19 @@ export class Case {
   }
 
   // (way, in a book read from the right: 'l', this stands among Latin words, 'r', among the others. Case.fromRight)
-  make(text, style, track, way) {
-    const runs = [];
-    let run = null;
+  make(text: string, style: number, track: number, way: string): ShapedWord {
+    const runs: ShapeRun[] = [];
+    let run: ShapeRun | null = null;
     let w = 0;
     let prev = -1;
     if (style & WIDE) track += 0.11;
-    this.porson = this.greek && this.greek.name === 'porson-r' && !(style & B) && /[\u0370-\u03ff\u1f00-\u1fff]/.test(text); // (its own stops after its own letters)
+    this.porson =
+      this.greek &&
+      this.greek.name === 'porson-r' &&
+      !(style & B) &&
+      /[\u0370-\u03ff\u1f00-\u1fff]/.test(text); // (its own stops after its own letters)
     if (this.fromRight) style |= LNUM; // (figures as high as the letters around them)
-    const put = (face, g, size, rise, says, more = 0) => {
+    const put: PutFn = (face, g, size, rise, says, more = 0) => {
       if (!run || run.face !== face || run.size !== size || run.rise !== rise) {
         run = { face, size, rise, g: [], x: [], t: [] };
         runs.push(run);
@@ -204,31 +375,37 @@ export class Case {
       track = 0; // (its letters hang together)
       let kind = '';
       seen(text.normalize('NFC')).forEach((u) => {
-        const cp = u.c.codePointAt(0);
+        const cp = u.c.codePointAt(0)!;
         const f = this.faceFor(cp, style) || this.faceFor(0x25a1, style);
         if (!f) return;
-        const g = f.map.get(f.map.has(cp) ? cp : 0x25a1);
+        const g = f.map.get(f.map.has(cp) ? cp : 0x25a1)!;
         // (stops, brackets and figures by themselves: each piece is read in its own way)
         const now = OURS.test(u.c) ? 'r' : /[\p{L}\p{N}]/u.test(u.c) ? 'n' : '';
         if (this.fromRight && (!now || now !== kind)) run = null;
         kind = now;
         put(f, g, 1, 0, Array.from(u.says).filter((c) => !(u.marks || []).includes(c)).reverse().join(''));
         // (its vowel signs: each where the letter, or the sign put there before, has a place for it)
-        const x = run.x[run.x.length - 1];
-        let on = [g, 0, 0];
+        const activeRun = run!;
+        const x = activeRun.x[activeRun.x.length - 1];
+        let on: [number, number, number] = [g, 0, 0];
         let signs = 0;
         // (what doubles a letter stands next to it, its vowel over that)
-        for (const c of (u.marks || []).sort((a, b) => (b === '\u0651') - (a === '\u0651'))) {
-          const m = f.map.get(c.codePointAt(0));
+        for (const c of (u.marks || []).sort((a, b) => Number(b === '\u0651') - Number(a === '\u0651'))) {
+          const m = f.map.get(c.codePointAt(0)!);
           if (m === undefined || !f.marks) continue;
           const over = f.marks[on[0]] && f.marks[on[0]][m];
-          const at = on[0] !== g && over ? [on[1] + over[0], on[2] + over[1]] : (f.marks[g] && f.marks[g][m]) || [(f.adv[g] - f.adv[m]) / 2, 0];
+          const at: [number, number] =
+            on[0] !== g && over
+              ? [on[1] + over[0], on[2] + over[1]]
+              : (f.marks[g] && f.marks[g][m]) || [(f.adv[g] - f.adv[m]) / 2, 0];
           // (written down before the letter, the last first: turned back, they come after it)
-          run.up ||= [];
-          const n = run.g.length - 1 - signs++;
-          for (const [k, v] of [['g', m], ['x', x + at[0] / f.upem], ['t', c]]) run[k].splice(n, 0, v);
-          for (let q = run.up.length; q < n; q++) run.up.push(0);
-          run.up.splice(n, 0, at[1] / f.upem);
+          activeRun.up ||= [];
+          const n = activeRun.g.length - 1 - signs++;
+          activeRun.g.splice(n, 0, m);
+          activeRun.x.splice(n, 0, x + at[0] / f.upem);
+          activeRun.t.splice(n, 0, c);
+          for (let q = activeRun.up.length; q < n; q++) activeRun.up.push(0);
+          activeRun.up.splice(n, 0, at[1] / f.upem);
           if (over || on[0] === g) on = [m, at[0], at[1]];
         }
       });
@@ -242,22 +419,28 @@ export class Case {
         while (e < chars.length && /\d/.test(chars[e])) e++;
         const n = chars.slice(k, e).join('');
         const greek = this.roman === 'greek';
-        const letters = +n > 0 && +n < (greek ? 10000 : 4000) && n[0] !== '0' ? (greek ? greekNumber(+n) : romanJ(+n)) : '';
+        const letters =
+          +n > 0 && +n < (greek ? 10000 : 4000) && n[0] !== '0'
+            ? greek
+              ? greekNumber(+n)
+              : romanJ(+n)
+            : '';
         const f = letters ? this.r : this.spare.find((x) => x.has(0x30)) || this.r;
         // (what it says is still the number)
-        if (letters) [...letters].forEach((c, q) => {
-          put(f, f.map.get(c.codePointAt(0)), 1, 0, q ? '' : n);
-          if (greek) put(f, f.map.get(0x305), 1, 0, ''); // (the line over a number)
-        });
-        else for (const c of n) put(f, f.map.get(c.codePointAt(0)), 1, 0, c);
+        if (letters)
+          [...letters].forEach((c, q) => {
+            put(f, f.map.get(c.codePointAt(0)!)!, 1, 0, q ? '' : n);
+            if (greek) put(f, f.map.get(0x305)!, 1, 0, ''); // (the line over a number)
+          });
+        else for (const c of n) put(f, f.map.get(c.codePointAt(0)!)!, 1, 0, c);
         k = e - 1;
         continue;
       }
-      let ch = chars[k];
+      const ch = chars[k];
       const says = ch === 'ſ' ? 's' : said[k];
-      let cp = ch.codePointAt(0);
+      let cp = ch.codePointAt(0)!;
       if (cp === 0xad || cp === 0x200b || cp === 0x2060 || cp === 0xfeff || (cp >= 0xfe00 && cp < 0xfe10)) continue;
-      if (!this.chinese && LATIN.has(cp)) cp = LATIN.get(cp);
+      if (!this.chinese && LATIN.has(cp)) cp = LATIN.get(cp)!;
       if (cp === 0x2009 || cp === 0x200a) {
         w += 0.16;
         continue;
@@ -268,7 +451,7 @@ export class Case {
       if (style & UP) {
         const up = upper(ch);
         if (up !== ch) {
-          for (const c of up) this.one(c.codePointAt(0), style, put, 1, 0, up.length > 1 ? c.toLowerCase() : says); // (ß: s, s)
+          for (const c of up) this.one(c.codePointAt(0)!, style, put, 1, 0, up.length > 1 ? c.toLowerCase() : says); // (ß: s, s)
           continue;
         }
       }
@@ -276,21 +459,21 @@ export class Case {
         const up = upper(ch);
         if (up !== ch) {
           const f = this.faceFor(cp, style);
-          const g = f && f.map.get(cp);
-          const small = f && f.sc.get(g);
-          if (small !== undefined && small !== null) {
+          const g = f ? f.map.get(cp) : undefined;
+          const small = f && g !== undefined ? f.sc.get(g) : undefined;
+          if (f && small !== undefined && small !== null) {
             put(f, small, 1, 0, says);
             continue;
           }
-          for (const c of up) this.one(c.codePointAt(0), style, put, SMALL, 0, up.length > 1 ? c.toLowerCase() : says);
+          for (const c of up) this.one(c.codePointAt(0)!, style, put, SMALL, 0, up.length > 1 ? c.toLowerCase() : says);
           continue;
         }
       }
       if (style & (SUP | SUB)) {
         const f = this.faceFor(cp, style);
-        const g = f && f.map.get(cp);
-        const own = style & SUP && f ? f.sup.get(g) : undefined;
-        if (own !== undefined) {
+        const g = f ? f.map.get(cp) : undefined;
+        const own = style & SUP && f && g !== undefined ? f.sup.get(g) : undefined;
+        if (f && own !== undefined) {
           put(f, own, 1, 0, says);
           continue;
         }
@@ -310,24 +493,25 @@ export class Case {
   }
 
   /** For a sign there is no type for, never nothing: another way to write it, or what a printer puts there. [face, sort] */
-  stand(cp, style = 0) {
+  stand(cp: number, style = 0): [Face | null, number] {
     this.missing.set(cp, (this.missing.get(cp) || 0) + 1);
     for (const c of [OTHER.get(cp), isHan(cp) ? 0x3013 : 0, 0x25a1, 0x3013, 0x2a, 0x3f]) {
-      const f = c && c !== cp && this.faceFor(c, style);
-      if (f) return [f, f.map.get(c)];
+      const f = c && c !== cp ? this.faceFor(c, style) : null;
+      if (f && c) return [f, f.map.get(c)!];
     }
     return [null, 0];
   }
 
-  one(cp, style, put, size, rise, says) {
-    let face = this.faceFor(cp, style);
+  one(cp: number, style: number, put: PutFn, size: number, rise: number, says: string): void {
+    const face = this.faceFor(cp, style);
     if (!face) {
       // put together from a letter and its accent; or left out, and counted
       const apart = String.fromCodePoint(cp).normalize('NFD');
-      if ([...apart].length > 1 && this.faceFor(apart.codePointAt(0), style)) {
+      if ([...apart].length > 1 && this.faceFor(apart.codePointAt(0)!, style)) {
         let first = true;
         for (const c of apart) {
-          if (this.faceFor(c.codePointAt(0), style)) this.one(c.codePointAt(0), style, put, size, rise, first ? says : '');
+          if (this.faceFor(c.codePointAt(0)!, style))
+            this.one(c.codePointAt(0)!, style, put, size, rise, first ? says : '');
           first = false;
         }
         return;
@@ -336,7 +520,7 @@ export class Case {
       if (f) put(f, g, size, rise, says);
       return;
     }
-    let g = face.map.get(cp);
+    let g = face.map.get(cp)!;
     if (cp >= 0x30 && cp <= 0x39 && !(style & (LNUM | UP))) g = face.os.get(g) ?? g;
     if (face === this.greek) size *= this.greekScale;
     // (Greek has no bold here: it is set wider, as it always was)
@@ -344,7 +528,7 @@ export class Case {
   }
 
   /** f and i cast on one body. */
-  join(run) {
+  join(run: ShapeRun): void {
     const { face, g, x, t } = run;
     if (!face.liga.size) return;
     let shift = 0;
@@ -373,31 +557,69 @@ export class Case {
     run.dx = shift;
   }
 
-  width(text, style, track = 0) {
+  width(text: string, style: number, track = 0): number {
     return this.shape(text, style, track).w;
   }
 }
 
 /** 14 → xiiij, the last of several i drawn down. */
 /** Greek with one accent and no breathings, and none on a word of one syllable; sign for sign. */
-function oneAccent(chars) {
+function oneAccent(chars: string[]): string[] {
   const bare = chars.map((c) => c.normalize('NFD'));
-  const vowels = bare.filter((c, k) => /^[αεηιουω]/i.test(c) && !(/^[ιυ]/i.test(c) && !/\u0308/.test(c) && k && /^[αεοηυ]/i.test(bare[k - 1]) && !/[\u0300\u0301\u0342]/.test(bare[k - 1]))).length;
-  return bare.map((c, k) => (c.length < 2 ? chars[k] : c.replace(/[\u0313\u0314]/g, '').replace(/[\u0300\u0301\u0342]/g, vowels > 1 ? '\u0301' : '').normalize('NFC')));
+  const vowels = bare.filter(
+    (c, k) =>
+      /^[αεηιουω]/i.test(c) &&
+      !(
+        /^[ιυ]/i.test(c) &&
+        !/\u0308/.test(c) &&
+        k &&
+        /^[αεοηυ]/i.test(bare[k - 1]) &&
+        !/[\u0300\u0301\u0342]/.test(bare[k - 1])
+      ),
+  ).length;
+  return bare.map((c, k) =>
+    c.length < 2
+      ? chars[k]
+      : c
+          .replace(/[\u0313\u0314]/g, '')
+          .replace(/[\u0300\u0301\u0342]/g, vowels > 1 ? '\u0301' : '')
+          .normalize('NFC'),
+  );
 }
 
-export function romanJ(n) {
+export function romanJ(n: number): string {
   let t = '';
-  for (const [v, s] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iiii'], [1, 'i']]) while (n >= v) (t += s), (n -= v);
+  const pairs: readonly [number, string][] = [
+    [1000, 'm'],
+    [900, 'cm'],
+    [500, 'd'],
+    [400, 'cd'],
+    [100, 'c'],
+    [90, 'xc'],
+    [50, 'l'],
+    [40, 'xl'],
+    [10, 'x'],
+    [9, 'ix'],
+    [5, 'v'],
+    [4, 'iiii'],
+    [1, 'i'],
+  ];
+  for (const [v, s] of pairs) while (n >= v) (t += s), (n -= v);
   return t.replace(/ii$/, 'ij');
 }
 
 /** Capitals: Greek ones without accents, as they were set. */
-export function upper(ch) {
-  const c = ch.codePointAt(0);
+export function upper(ch: string): string {
+  const c = ch.codePointAt(0)!;
   if (isGreek(c)) {
     const iota = /[\u1f80-\u1faf\u1fb2-\u1fb4\u1fb7\u1fbc\u1fc2-\u1fc4\u1fc7\u1fcc\u1ff2-\u1ff4\u1ff7\u1ffc]/.test(ch);
-    return ch.normalize('NFD').replace(/[\u0300-\u0307\u0309-\u0345]/g, '').normalize('NFC').toUpperCase() + (iota ? 'Ι' : '');
+    return (
+      ch
+        .normalize('NFD')
+        .replace(/[\u0300-\u0307\u0309-\u0345]/g, '')
+        .normalize('NFC')
+        .toUpperCase() + (iota ? 'Ι' : '')
+    );
   }
   return ch === 'ß' ? 'SS' : ch === 'ſ' ? 'S' : ch.toUpperCase();
 }

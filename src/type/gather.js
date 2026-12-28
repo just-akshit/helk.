@@ -2,7 +2,7 @@
 // EPUB: notes that stand in brackets go to where they are called, the page numbers of an older edition become small figures,
 // underscores left between letters become italics, “THE END” is no chapter.
 
-import { I, SUP, LNUM } from './faces.js';
+import { I, SUP, LNUM } from './faces.ts';
 import { quotedSigns } from './txt.ts';
 
 export const said = (b) => (b.runs || []).map((r) => (r.br ? ' ' : r.t || '')).join('');

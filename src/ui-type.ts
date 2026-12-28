@@ -5,7 +5,7 @@ import { PAPER_TYPES } from './paper.ts';
 import { openPdf, renderPageToCanvas } from './pdfdoc.ts';
 import * as store from './store.js';
 import { abandon, keepChoice, newChoice, typeset, writtenIn } from './textbook.ts';
-import { CURIOS, START, STEPS, STYLES, TYPES, lookFor } from './type/styles.js';
+import { CURIOS, START, STEPS, STYLES, TYPES, lookFor } from './type/styles.ts';
 import { $, choose, esc, fill, slider } from './ui-common.ts';
 import { FACE_TILES, SKIN_TILES, tile } from './ui-pictures.ts';
 import type { BookMeta } from './types.ts';
