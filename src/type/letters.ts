@@ -4,7 +4,7 @@
 // what a German word is made with, and then an s: Freiheits-, Staats-, Wirtschafts-, Versicherungs-
 const LINK = /(?:heit|keit|ung|schaft|tum|ion|tät|ling|[bcdfgklmnprtvwxz]|ie[bdg]|.[aeiouäöü][^aeiouäöü]*e|^(?:au|di|bi|da|de|hau|lo|mi|re|gla|gra|gro|spa|ei|häu))s$/;
 /** Does a German word's part end with this s? before: the part up to it and with it; next: what follows. */
-function endsPart(before, next, cut) {
+function endsPart(before: string, next: string, cut: boolean): boolean {
   // (-schaft, -schein, -straße: another word begins)
   if (/^s(?:ch|t[aäeirouüö]|p)/.test(next) && LINK.test(before)) return true;
   if (/^s/.test(next)) return cut && /(?:^au|^hau|^lo|heit|keit|ung|schaft|tum|ion|tät|ling|[bdfgklmnrtz])s$/.test(before);
@@ -12,7 +12,7 @@ function endsPart(before, next, cut) {
   return cut;
 }
 /** ſ for s: everywhere but at the end of a word, or, in German, of a part of one. ends(word): where it may be divided. */
-export function longS(text, lang, ends = null) {
+export function longS(text: string, lang: string | null | undefined, ends: ((word: string) => Iterable<number>) | null = null): string {
   if (!/s/.test(text)) return text;
   const de = /^de/.test(lang || '');
   return text.replace(/[\p{L}\p{M}’'\u00ad]+/gu, (w) => {
@@ -33,29 +33,29 @@ export function longS(text, lang, ends = null) {
 }
 
 /** Words all in capitals, for hands and types that cannot bear them: FAUST → Faust. (Numbers in letters stay.) */
-export const calmed = (t) => t.replace(/\p{Lu}[\p{Lu}\p{M}’']{2,}(?![\p{Ll}])/gu, (w) => (/^[IVXLCDM]+$/.test(w) ? w : w[0] + w.slice(1).toLowerCase()));
+export const calmed = (t: string): string => t.replace(/\p{Lu}[\p{Lu}\p{M}’']{2,}(?![\p{Ll}])/gu, (w) => (/^[IVXLCDM]+$/.test(w) ? w : w[0] + w.slice(1).toLowerCase()));
 
 /** »So«, as they were written by hand: „So“. */
-export const lowQuotes = (t) => t.replace(/»/g, '„').replace(/«/g, '“').replace(/›/g, '‚').replace(/‹/g, '‘');
+export const lowQuotes = (t: string): string => t.replace(/»/g, '„').replace(/«/g, '“').replace(/›/g, '‚').replace(/‹/g, '‘');
 
 /** What a typewriter could do. */
-export const typed = (t) => t.replace(/[“”„«»]/g, '"').replace(/[‘’‚‹›]/g, "'").replace(/[–—]/g, '-');
+export const typed = (t: string): string => t.replace(/[“”„«»]/g, '"').replace(/[‘’‚‹›]/g, "'").replace(/[–—]/g, '-');
 
 /** Before there were quotation marks (their places are kept, by a sign that is never set). On papyrus, hardly a stop. */
-export function unquoted(t, kind) {
+export function unquoted(t: string, kind: boolean | 'greek'): string {
   t = t.replace(/[“”„«»‘‚"]/g, '\u2060').replace(/[–—]/g, kind === true ? '·' : '\u2060');
   if (kind === 'greek') return t.replace(/[,()[\]:]/g, '\u2060').replace(/[.;·!?…]/g, '·');
   return t.replace(/…/g, '.').replace(/’/g, "'").replace(/[[\]{}]/g, '\u2060');
 }
 
 /** A note's mark before notes had numbers: a, b … z, aa … */
-export const letterNumber = (n) => {
+export const letterNumber = (n: number): string => {
   const abc = 'abcdefghiklmnopqrstuxyz';
   return n > abc.length ? letterNumber(Math.floor((n - 1) / abc.length)) + abc[(n - 1) % abc.length] : abc[n - 1] || 'a';
 };
 
 /** Numbers as the Greeks wrote them: αʹ, ιβʹ … (without the mark). */
-export function greekNumber(n) {
+export function greekNumber(n: number): string {
   const one = ['', 'α', 'β', 'γ', 'δ', 'ε', 'ϛ', 'ζ', 'η', 'θ'];
   const ten = ['', 'ι', 'κ', 'λ', 'μ', 'ν', 'ξ', 'ο', 'π', 'ϟ'];
   const hun = ['', 'ρ', 'σ', 'τ', 'υ', 'φ', 'χ', 'ψ', 'ω', 'ϡ'];

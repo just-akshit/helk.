@@ -10,7 +10,7 @@ import { I, B, SC, UP, SUP, LNUM, WIDE, DISP, INIT, isHan } from './faces.js';
 import { grounds, frame } from './grounds.ts';
 import { nice } from './txt.js';
 import { greekHead, greekNames } from './greeknames.js';
-import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.js';
+import { longS, typed, unquoted, greekNumber, calmed, letterNumber, lowQuotes } from './letters.ts';
 import { breakLines, fill, FORCED, NEVER } from './lines.js';
 import { Pdf } from './pdf.js';
 import { RTL, goesRight, leftward } from './rtl.js';

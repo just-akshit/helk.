@@ -10,4 +10,6 @@ Scope: first-party `src/**/*.js`, migrated one production module at a time. Runt
 
 | `type/hyphen.ts` | Strict typecheck; 30 tests; production build. Tests exercise odd/even pattern priority, side limits, cached results, language aliases and retry after read failure. | Ardia loaded actual English pattern asset: hyphenation [2,6], dictionary [3,6], pagination [3,4,6]; Add menu opened/closed, no page errors. | Independent runtime-parity and frontend gate review. |
 
+| `type/letters.ts` | Strict typecheck; 30 tests; production build; exact emitted-runtime parity. | Ardia checked long-s, case calming, quotes, typewriter replacements and character offsets, z→aa numbering boundary and Greek numerals; Settings opened/closed; no page errors. | READY TO MERGE. |
+
 The build retains existing warnings for the PDF vendor URL and large chunks. Legacy root service worker, desktop CommonJS, scripts, and vendored code are outside this source migration.

@@ -6,7 +6,7 @@
 //   paragraph before, false: it begins one, else what stands there tells), cls }]
 
 import { B, I, LNUM, SUP, WIDE } from './faces.js';
-import { greekNumber } from './letters.js';
+import { greekNumber } from './letters.ts';
 import { capitals, flat, rolesOf, speakersIn, wordsOf } from './plays.js';
 
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'][n % 10].replace(/^/, ['', 'X', 'XX', 'XXX', 'XL', 'L'][Math.floor(n / 10)] || '');
