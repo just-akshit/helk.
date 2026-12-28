@@ -6,7 +6,7 @@ import { ICON, setIcon, nameIt } from './icons.js';
 import { clamp } from './anim.js';
 import { pageOf } from './leaves.js';
 import { $, books, esc, fill, typing } from './ui-common.ts';
-import { RoomUI } from './ui-room.js';
+import { RoomUI } from './ui-room.ts';
 import { ShelfUI } from './ui-shelf.ts';
 import { InkUI } from './ui-ink.js';
 import { PanelUI } from './ui-panel.js';
