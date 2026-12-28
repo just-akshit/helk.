@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "vite build && node scripts/copy-static.mjs",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test src/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
