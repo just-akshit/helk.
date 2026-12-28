@@ -2,7 +2,7 @@
 // gestures, the fit on screen and the pages' images are in modules of their own, joined on at the end.
 import * as THREE from 'three';
 import { OpenBook } from './openbook.js';
-import { Leaf } from './leaf.js';
+import { Leaf } from './leaf.ts';
 import { LV, NR } from './airleaf.js';
 import { NARC, STATIONS } from './block.js';
 import { BookLight } from './booklight.ts';
@@ -26,7 +26,7 @@ import { Turning } from './turning.js';
 import { Gestures } from './gestures.js';
 import { View } from './reader-view.js';
 import { Words } from './words.js';
-import { Thumbs } from './thumbs.js';
+import { Thumbs } from './thumbs.ts';
 import { clamp, lerp, seg, easeInOutCubic, easeOutCubic, easeInOutSine, smoothDamp, smoothstep } from './anim.ts';
 
 // (s) A book opens a few leaves short of your place, as a hand opens it; those last ones fall over after the cover.

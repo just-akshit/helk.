@@ -9,7 +9,7 @@
 // copies, or from GitHub's (GITenberg); the Archive's own files by its address for that, archive.org/cors.
 
 import { zip } from './zip.ts';
-import { wikiBook, wikiSearch } from './wikisource.js';
+import { wikiBook, wikiSearch } from './wikisource.ts';
 
 export const LIBRARIES = [
   { key: 'gutenberg', name: 'Project Gutenberg' },

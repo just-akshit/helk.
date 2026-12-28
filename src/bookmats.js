@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { NARC } from './block.js';
 import { ROWS } from './lightfield.js';
 import { LEAF_GLSL, SHADE_GLSL } from './airleaf.js';
-import { roomUniforms, ROOM_GLSL } from './room.js';
+import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { FAR_CM, NEAR_CM } from './papermaps.ts';
 import { CLEAN, LEAF_YEARS_GLSL, NOISE_GLSL, RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
 import { LAMP_GLSL, PAST_RIMS_GLSL, roomLight } from './roomlight.ts';

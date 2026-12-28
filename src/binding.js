@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { COMMON } from './bookmats.js';
 import { RUB_GLSL, scuffs, SCUFF_CM, YEARS_GLSL } from './years.js';
-import { roomUniforms, ROOM_GLSL } from './room.js';
+import { roomUniforms, ROOM_GLSL } from './room.ts';
 import { roomLight, ROOM_LIGHT_GLSL, OPEN } from './roomlight.ts';
 
 export const BINDINGS = {

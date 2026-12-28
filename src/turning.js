@@ -7,7 +7,7 @@ import { bendLeaf, uncurled } from './bend.js';
 import { BlockShape, NARC, NLAY, layer, layerOf } from './block.js';
 import { NN } from './airleaf.js';
 import { Jump, jumpTime } from './jump.ts';
-import { Leaf } from './leaf.js';
+import { Leaf } from './leaf.ts';
 
 const TURN = 0.82; // s: a page turned by a tap
 const MOST = 4; // leaves in the air at once from quick taps or swipes

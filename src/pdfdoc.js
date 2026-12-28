@@ -3,7 +3,7 @@
 
 import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
 import { onRight } from './leaves.ts';
-import { makeCanvas, printing, Sheets } from './press.js';
+import { makeCanvas, printing, Sheets } from './press.ts';
 
 const rawBase = new URL('../vendor/pdfjs/', import.meta.url).href;
 const base = rawBase.endsWith('/') ? rawBase : rawBase + '/';

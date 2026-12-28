@@ -9,8 +9,31 @@
 // width, and only looks it up the next time; with a width for every single one, a page takes three times as long.)
 const CASTS = 6;
 
+export type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
+export type AnyCanvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+export interface PressOptions {
+  spread: number;
+  uneven: number;
+  perCm: number;
+}
+
+interface PrintJob extends PressOptions {
+  page: number;
+  count: number;
+}
+
+export interface SheetItem {
+  canvas: AnyCanvas | null;
+  context: AnyCanvas2D | null;
+}
+
+interface PrintableDoc {
+  canvasFactory?: unknown;
+}
+
 /** Settles what follows for one letter: four numbers about −1 … 1, always the same for the same letter of a page. */
-function chance(n) {
+function chance(n: number): [number, number, number, number] {
   let h = Math.imul(n ^ 0x5bd1e995, 0x9e3779b1);
   h ^= h >>> 15;
   h = Math.imul(h, 0x85ebca6b);
@@ -23,7 +46,7 @@ function chance(n) {
 }
 
 /** Dark enough to be ink on paper (light letters on a dark ground would lose, not gain). */
-function isInk(style, seen) {
+function isInk(style: string | CanvasGradient | CanvasPattern, seen: Map<string, boolean>): boolean {
   if (typeof style !== 'string') return false; // (a pattern)
   let v = seen.get(style);
   if (v === undefined) {
@@ -39,10 +62,10 @@ function isInk(style, seen) {
  * uneven: how much letters differ (0 … 1), perCm: the picture's pixels to a centimetre, page: whose letters differ in its
  * own way, count: letters so far }.
  */
-function ink(ctx, job) {
-  const seen = new Map();
+function ink(ctx: AnyCanvas2D, job: PrintJob): void {
+  const seen = new Map<string, boolean>();
   const plain = ctx.fillText;
-  ctx.fillText = function (text, x, y) {
+  ctx.fillText = function (text: string, x: number, y: number): void {
     if (ctx.globalAlpha < 1 || !isInk(ctx.fillStyle, seen)) return plain.call(ctx, text, x, y);
     const n = chance(job.page * 100003 + job.count++);
     const m = ctx.getTransform();
@@ -67,7 +90,7 @@ function ink(ctx, job) {
 }
 
 /** A canvas, on the page or in a worker (which has no page). */
-export function makeCanvas(w, h) {
+export function makeCanvas(w: number, h: number): AnyCanvas {
   if (typeof document === 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas');
   c.width = w;
@@ -77,34 +100,45 @@ export function makeCanvas(w, h) {
 
 /** The canvases pdf.js makes for itself while it draws (a page with see-through parts is put together from several). */
 export class Sheets {
+  job: PrintJob | null;
+
   constructor() {
     this.job = null;
   }
-  create(width, height) {
+
+  create(width: number, height: number): { canvas: AnyCanvas; context: AnyCanvas2D | null } {
     const canvas = makeCanvas(width, height);
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (this.job) ink(context, this.job);
+    if (this.job && context) ink(context, this.job);
     return { canvas, context };
   }
-  reset(it, width, height) {
+
+  reset(it: { canvas: AnyCanvas; context: AnyCanvas2D | null }, width: number, height: number): void {
     it.canvas.width = width;
     it.canvas.height = height;
   }
-  destroy(it) {
-    it.canvas.width = it.canvas.height = 0;
+
+  destroy(it: SheetItem): void {
+    if (it.canvas) it.canvas.width = it.canvas.height = 0;
     it.canvas = it.context = null;
   }
 }
 
 /** Draws a page (draw: () => a promise) with its type printed on `ctx`; how many letters there were. */
-export async function printing(doc, ctx, press, page, draw) {
-  const job = { ...press, page, count: 0 };
+export async function printing(
+  doc: PrintableDoc,
+  ctx: AnyCanvas2D,
+  press: PressOptions,
+  page: number,
+  draw: () => Promise<unknown>,
+): Promise<number> {
+  const job: PrintJob = { ...press, page, count: 0 };
   ink(ctx, job);
   if (doc.canvasFactory instanceof Sheets) doc.canvasFactory.job = job;
   try {
     await draw();
   } finally {
-    delete ctx.fillText;
+    delete (ctx as { fillText?: unknown }).fillText;
     if (doc.canvasFactory instanceof Sheets) doc.canvasFactory.job = null;
   }
   return job.count;

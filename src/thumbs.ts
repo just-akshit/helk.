@@ -6,35 +6,68 @@ import { getThumbs, putThumb } from './textstore.ts';
 
 const HIGH = 300; // px
 
+export interface ThumbMeta {
+  id: string;
+}
+
+export interface ThumbDimensions {
+  Wp: number;
+  Hp: number;
+}
+
+export type ThumbCanvas = (HTMLCanvasElement | OffscreenCanvas) & {
+  later?: Promise<{ thumb?: Blob | null }>;
+};
+
+export interface ThumbPainter {
+  page(opts: { n: number; W: number; H: number; thumb: number }): Promise<ThumbCanvas | null>;
+}
+
+interface ThumbQueueJob {
+  key: string;
+  thumb?: boolean;
+}
+
 export class Thumbs {
+  declare visit: number;
+  declare meta: ThumbMeta;
+  declare doc: unknown;
+  declare d: ThumbDimensions;
+  declare painters: (ThumbPainter | undefined)[];
+  declare thumbVisit: number | null | undefined;
+  declare thumbs: Map<number, string> | null | undefined;
+  declare thumbsKept: Promise<void>;
+
   /** What there is already: Map(page → address of its picture). */
-  thumbsOf() {
+  thumbsOf(): Promise<Map<number, string>> {
     const { visit, meta } = this;
     if (this.thumbVisit !== visit) {
       this.dropThumbs();
       this.thumbVisit = visit;
-      this.thumbs = new Map();
+      const thumbs = new Map<number, string>();
+      this.thumbs = thumbs;
       this.thumbsKept = getThumbs(meta.id).then((all) => {
-        if (this.visit === visit) for (const [n, b] of all) if (!this.thumbs.has(n)) this.thumbs.set(n, URL.createObjectURL(b));
+        if (this.visit === visit) for (const [n, b] of all) if (!thumbs.has(n)) thumbs.set(n, URL.createObjectURL(b));
       });
     }
-    return this.thumbsKept.then(() => this.thumbs);
+    const thumbs = this.thumbs!;
+    return this.thumbsKept.then(() => thumbs);
   }
 
-  dropThumbs() {
-    for (const url of (this.thumbs || new Map()).values()) URL.revokeObjectURL(url);
+  dropThumbs(): void {
+    for (const url of (this.thumbs || new Map<number, string>()).values()) URL.revokeObjectURL(url);
     this.thumbs = this.thumbVisit = null;
   }
 
   /** How high a small picture of page n is wanted; 0: there is one. */
-  thumbSize(n) {
-    return this.thumbVisit === this.visit && this.thumbs.has(n) ? 0 : HIGH;
+  thumbSize(n: number): number {
+    return this.thumbVisit === this.visit && this.thumbs?.has(n) ? 0 : HIGH;
   }
 
   /** A page has been drawn for reading: keep a small picture of it, if there's none. */
-  async keepThumb(n, canvas) {
+  async keepThumb(n: number, canvas: ThumbCanvas): Promise<void> {
     const { visit, meta } = this;
-    if (this.thumbVisit === visit && this.thumbs.has(n)) return;
+    if (this.thumbVisit === visit && this.thumbs?.has(n)) return;
     if (canvas.later) { // (a painter made one)
       const { thumb } = await canvas.later;
       const all = await this.thumbsOf();
@@ -47,28 +80,29 @@ export class Thumbs {
     small.height = HIGH;
     small.width = Math.round((HIGH * canvas.width) / canvas.height);
     const x = small.getContext('2d', { willReadFrequently: true }); // (or the whole page would go to the graphics chip for it)
+    if (!x) return;
     x.imageSmoothingQuality = 'high';
     x.drawImage(canvas, 0, 0, small.width, small.height); // (at once: the large one is let go of)
     const all = await this.thumbsOf();
     if (this.visit !== visit || all.has(n)) return;
-    const blob = await canvasToBlob(small, 'image/jpeg', 0.8);
+    const blob: Blob | null = await canvasToBlob(small, 'image/jpeg', 0.8);
     if (!blob || this.visit !== visit || all.has(n)) return;
     all.set(n, URL.createObjectURL(blob));
     putThumb(meta.id, n, blob);
   }
 
   /** The address of page n's small picture, made now if need be; null when it isn't wanted any more. */
-  async thumb(n) {
+  async thumb(n: number): Promise<string | null> {
     const { visit, meta } = this;
     const all = await this.thumbsOf();
-    if (all.has(n)) return all.get(n);
+    if (all.has(n)) return all.get(n) ?? null;
     if (this.visit !== visit || !this.doc) return null;
     try {
-      const canvas = await renderQueue.push({
+      const canvas: ThumbCanvas = await renderQueue.push({
         key: `${meta.id}:${n}:thumb`,
         thumb: true,
         priority: 40,
-        run: async (lane) => {
+        run: async (lane: number) => {
           if (this.visit !== visit || !this.doc) throw new Error('stale');
           const W = Math.round((HIGH * this.d.Wp) / this.d.Hp);
           const painter = this.painters[lane] || this.painters[0];
@@ -83,7 +117,7 @@ export class Thumbs {
   }
 
   /** The list was scrolled on or closed: what isn't in view needn't be drawn. */
-  forgetThumbs(keep = () => false) {
-    renderQueue.cancelWhere((j) => j.thumb && !keep(+j.key.split(':')[1]));
+  forgetThumbs(keep: (n: number) => boolean = () => false): void {
+    renderQueue.cancelWhere((j: ThumbQueueJob) => !!j.thumb && !keep(+j.key.split(':')[1]));
   }
 }

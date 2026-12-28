@@ -6,7 +6,14 @@
 import * as THREE from 'three';
 import { roomLight } from './roomlight.ts';
 
-export const roomUniforms = {
+export interface RoomUniforms {
+  roomDome: THREE.IUniform<THREE.Vector3>;
+  roomKeyDir: THREE.IUniform<THREE.Vector3>;
+  roomKey: THREE.IUniform<THREE.Vector3>;
+  roomGlow: THREE.IUniform<THREE.Vector3>;
+}
+
+export const roomUniforms: RoomUniforms = {
   roomDome: roomLight.dome,
   roomKeyDir: roomLight.keyDir,
   roomKey: roomLight.key,
@@ -14,7 +21,7 @@ export const roomUniforms = {
 };
 
 /** GLSL: `folioRoomEnv(r, rough)`: the light from direction r (in the room's space), as a surface of that roughness mirrors it. */
-export const ROOM_GLSL = /* glsl */ `
+export const ROOM_GLSL: string = /* glsl */ `
 uniform vec3 roomDome;
 uniform vec3 roomKeyDir;
 uniform vec3 roomKey;

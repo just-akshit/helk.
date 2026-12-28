@@ -2,7 +2,7 @@
 // for them). pdf.js wants a document for two things: its typefaces, which a worker has too, and filters, which it hasn't: a
 // page that needs one (a see-through picture with a mask of greys) is handed back, to be painted on the main thread.
 import { canvasToBlob, innerMargin, marginTone, openBookPdf, ownWorker, renderPageToCanvas } from './pdfdoc.js';
-import { makeCanvas } from './press.js';
+import { makeCanvas } from './press.ts';
 
 let doc = null;
 let filtered = false;
