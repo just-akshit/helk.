@@ -8,7 +8,7 @@ interface FaceLike {
   has(cp: number): boolean;
 }
 
-interface StoryRun {
+export interface StoryRun {
   t?: string;
 }
 
@@ -18,7 +18,7 @@ interface StoryCell {
 
 type StoryRow = { cells?: StoryCell[] } | StoryCell[];
 
-interface StoryBlock {
+export interface StoryBlock {
   runs?: StoryRun[];
   rows?: StoryRow[];
   cap?: StoryRun[];
@@ -51,7 +51,7 @@ interface LookFaces {
   mono?: boolean;
 }
 
-interface Look {
+export interface Look {
   faces?: LookFaces;
   han0?: string;
   hyphens?: boolean;

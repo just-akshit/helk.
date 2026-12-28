@@ -2,7 +2,7 @@
 // it as a book, and hands back the PDF with a map of where everything went.
 
 import { CURIOS, lookFor, suggest } from './styles.js';
-import { prepare } from './load.ts';
+import { prepare, type Look as PrepareLook, type StoryRun } from './load.ts';
 import { decodeText, noText, readTxt } from './txt.ts';
 import { readEpub } from './epub.js';
 import { inflate } from './faces.js';
@@ -17,7 +17,7 @@ interface WorkerFile {
 }
 
 interface StoryBlock {
-  runs?: unknown[];
+  runs?: StoryRun[];
 }
 
 interface StoryCover {
@@ -42,7 +42,7 @@ interface Curio {
   suits(story: Story): boolean;
 }
 
-interface Look {
+interface Look extends PrepareLook {
   id: string;
   columnar?: boolean;
   sheet?: unknown;
