@@ -252,6 +252,19 @@ export class PanelUI {
          <div class="line"><span>Strong shine-through</span><button type="button" class="switch" id="st-through" role="switch" aria-checked="${app.strongThrough}" aria-label="The other side’s print shows through more strongly"></button></div></section>
          <section><h3>New books</h3><div class="kinds" id="st-bind" role="radiogroup" aria-label="Binding for new books">${this.kinds(defaultBinding(), '#6b2238')}</div></section>
          <section><div class="line"><span>Storage</span><span class="quiet" id="st-storage"></span></div><div class="meter"><i id="st-bar"></i></div><div class="line" style="margin-top:6px"><span>Backup</span><span style="display:flex"><button type="button" class="ib" id="st-save" aria-label="Save everything in one file" title="Save everything in one file"${app.metas.length ? '' : ' disabled'}>${ICON.keep}</button><button type="button" class="ib" id="st-back" aria-label="Bring a backup back" title="Bring a backup back">${ICON.bring}</button></span></div><p class="quiet" id="st-keep" hidden>Add Folio to the Home Screen to keep your books safe.</p></section>
+         <section><h3>Sync (optional)</h3>
+           <div class="card">
+             <input id="st-sync-url" type="url" placeholder="https://sync.example.com" aria-label="Sync server URL" autocomplete="off">
+             <input id="st-sync-token" type="password" placeholder="Bearer token" aria-label="Sync bearer token" autocomplete="off">
+           </div>
+           <div class="line" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+             <button type="button" class="btn" id="st-sync-save">Save</button>
+             <button type="button" class="btn" id="st-sync-test">Test</button>
+             <button type="button" class="btn" id="st-sync-now">Sync now</button>
+             <button type="button" class="btn" id="st-sync-off">Disconnect</button>
+           </div>
+           <p class="quiet" id="st-sync-msg" aria-live="polite" style="margin-top:6px"></p>
+         </section>
        </div>
        <div data-pane="help">${HOW}</div>`,
     );
@@ -287,6 +300,52 @@ export class PanelUI {
         body.querySelector('#st-keep').hidden = kept !== false;
       })
       .catch(() => {});
+
+    const syncUrlEl = body.querySelector('#st-sync-url');
+    const syncTokenEl = body.querySelector('#st-sync-token');
+    const syncMsg = body.querySelector('#st-sync-msg');
+    const setMsg = (txt) => {
+      syncMsg.textContent = txt;
+    };
+    const loadSync = () => import('../src/sync-runtime.ts');
+    loadSync()
+      .then((m) => {
+        const cfg = m.readSyncConfig();
+        syncUrlEl.value = cfg.url;
+        syncTokenEl.value = cfg.token;
+        setMsg(cfg.url ? 'Configured.' : 'Offline only (not connected).');
+      })
+      .catch(() => {});
+    body.querySelector('#st-sync-save').addEventListener('click', async () => {
+      try {
+        const m = await loadSync();
+        const clean = m.saveSyncConfig(syncUrlEl.value, syncTokenEl.value);
+        syncUrlEl.value = clean;
+        m.initSync(store);
+        setMsg('Saved and syncing.');
+      } catch (err) {
+        setMsg(err.message || 'Could not save sync settings.');
+      }
+    });
+    body.querySelector('#st-sync-test').addEventListener('click', async () => {
+      setMsg('Testing…');
+      const m = await loadSync();
+      const res = await m.testSyncConnection(syncUrlEl.value, syncTokenEl.value);
+      setMsg(res.message);
+    });
+    body.querySelector('#st-sync-now').addEventListener('click', async () => {
+      setMsg('Syncing…');
+      const m = await loadSync();
+      const res = await m.triggerSyncNow();
+      setMsg(res.ok ? 'Sync complete.' : res.error || 'Sync failed.');
+    });
+    body.querySelector('#st-sync-off').addEventListener('click', async () => {
+      const m = await loadSync();
+      m.clearSyncConfig();
+      syncUrlEl.value = '';
+      syncTokenEl.value = '';
+      setMsg('Disconnected. Local books were kept.');
+    });
   }
 
   tabs(body, tab, then) {
