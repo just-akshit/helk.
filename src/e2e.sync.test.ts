@@ -141,6 +141,42 @@ test('e2e: TS SyncClient <-> real Go helk-sync server (SQLite, auth, blobs)', { 
     assert.equal(bookTombs?.deleted, true);
     assert.equal(bookTombs?.payload, null);
 
+    // 4. Ink mark sync (push -> pull -> tombstone) across two devices.
+    const strokes = [{ tool: 'pen', color: '#111111', pts: [0.1, 0.2, 0.3, 0.4] }];
+    await mac.push([
+      { kind: 'mark', id: 'book-2|3', payload: { bookId: 'book-2', page: 3, strokes }, deleted: false, updatedAt: now + 30, deviceId: 'mac-1' },
+    ]);
+    const pulledMarks: SyncRecord[] = [];
+    await iphone.syncOnce({
+      getOutbox: async () => [],
+      clearOutbox: async () => {},
+      applyRemote: async (changes) => {
+        pulledMarks.push(...changes.filter((c) => c.kind === 'mark'));
+      },
+      getCursor: () => 8,
+      setCursor: () => {},
+    });
+    assert.equal(pulledMarks.length, 1);
+    assert.equal(pulledMarks[0].id, 'book-2|3');
+    assert.deepEqual((pulledMarks[0].payload as { strokes: unknown[] }).strokes, strokes);
+
+    await iphone.push([
+      { kind: 'mark', id: 'book-2|3', payload: null, deleted: true, updatedAt: now + 40, deviceId: 'iphone-1' },
+    ]);
+    const markTombs: SyncRecord[] = [];
+    await mac.syncOnce({
+      getOutbox: async () => [],
+      clearOutbox: async () => {},
+      applyRemote: async (changes) => {
+        markTombs.push(...changes.filter((c) => c.kind === 'mark'));
+      },
+      getCursor: () => 9,
+      setCursor: () => {},
+    });
+    assert.equal(markTombs.length, 1);
+    assert.equal(markTombs[0].deleted, true);
+    assert.equal(markTombs[0].payload, null);
+
     // 3. Blob sync: Device A uploads PDF + cover; Device B eagerly downloads cover & lazily verifies PDF.
     const pdfBlob = new Blob(['%PDF-1.4 e2e test book']);
     const pdfHash = await sha256Hex(pdfBlob);
