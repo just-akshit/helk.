@@ -18,7 +18,7 @@ import { readTo, type ReadingMeta } from './leaves.ts';
 import { hexToRgb } from './textures.ts';
 import type { Shelf } from './types.ts';
 
-export type GroupKey = 'none' | 'author' | 'letter' | 'status' | 'shelves';
+export type GroupKey = 'none' | 'author' | 'letter' | 'status' | 'tag' | 'shelves';
 export type OrderKey = 'added' | 'recent' | 'title' | 'author' | 'colour' | 'size' | 'progress' | 'marked' | 'manual';
 export type BookStatus = 'reading' | 'unread' | 'finished';
 
@@ -53,6 +53,7 @@ export interface ArrangeBook extends ReadingMeta {
   shelf?: string | null;
   shelfName?: string;
   section?: string;
+  tags?: string[];
 }
 
 export interface LayoutSection {
@@ -104,6 +105,7 @@ export const GROUPS: GroupOption[] = [
   { key: 'author', label: 'Author', title: 'BY AUTHOR' },
   { key: 'letter', label: 'Letter', title: 'A–Z' },
   { key: 'status', label: 'Status', title: 'BY STATUS' },
+  { key: 'tag', label: 'Tag', title: 'BY TAG' },
   { key: 'shelves', label: 'My shelves', title: 'MY SHELVES' },
 ];
 export const ORDERS: OrderOption[] = [
@@ -328,6 +330,12 @@ export function layout<T extends ArrangeBook>(
     for (const m of metas) {
       const s = status(m);
       add(s, STATUS_LABEL[s], String(STATUS_ORDER[s]), m);
+    }
+  } else if (group === 'tag') {
+    for (const m of metas) {
+      const first = Array.isArray(m.tags) && m.tags.length ? m.tags[0].trim() : '';
+      if (first) add(`t:${first.toLowerCase()}`, `#${first}`, `0 ${first.toLowerCase()}`, m);
+      else add('t:__none', 'Untagged', '1', m);
     }
   } else if (group === 'letter') {
     for (const m of metas) {

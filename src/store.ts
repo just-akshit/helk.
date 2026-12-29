@@ -530,6 +530,12 @@ export async function getNotes(bookId: string): Promise<NoteRow[]> {
   );
 }
 
+/** Return all non-deleted notes across the entire library. */
+export async function getAllActiveNotes(): Promise<NoteRow[]> {
+  const rows = await tx(['notes'], 'readonly', (t) => reqP<NoteRow[]>(t.objectStore('notes').getAll()));
+  return rows.filter((n) => !n.deleted);
+}
+
 function notifyOutbox(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('helk-outbox'));
 }

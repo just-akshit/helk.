@@ -45,6 +45,21 @@ export async function getText(id: string): Promise<string[] | null> {
   }
 }
 
+/** Read cached text arrays for multiple books without forcing PDF re-extraction. */
+export async function getAllText(ids: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  try {
+    const s = await store('text', 'readonly');
+    await Promise.all(
+      ids.map(async (id) => {
+        const r = await done<TextRecord | undefined>(s.get(id));
+        if (r && r.v === VERSION && Array.isArray(r.pages)) out.set(id, r.pages);
+      }),
+    );
+  } catch {}
+  return out;
+}
+
 export async function putText(id: string, pages: string[]): Promise<void> {
   try {
     await done((await store('text', 'readwrite')).put({ id, v: VERSION, pages }));

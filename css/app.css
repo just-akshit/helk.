@@ -2060,3 +2060,213 @@ body[data-mode='reading'] #empty {
   font-size: 13px;
   white-space: pre-wrap;
 }
+
+/* Phase 6 — Library-wide search overlay (Cmd/Ctrl+K) */
+.lib-search {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(12vh, 96px) 16px 24px;
+}
+.lib-search[hidden] {
+  display: none;
+}
+.lib-search-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(14, 12, 10, 0.42);
+  backdrop-filter: blur(4px);
+}
+.lib-search-card {
+  position: relative;
+  width: min(620px, 100%);
+  max-height: min(72vh, 560px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--pop, #f4f1ea);
+  color: var(--ink, #1f1d1a);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+  border: 1px solid var(--fill2, rgba(0, 0, 0, 0.08));
+}
+.lib-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--fill2, rgba(0, 0, 0, 0.08));
+}
+.lib-search-ico {
+  opacity: 0.6;
+  display: flex;
+}
+.lib-search-bar input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+.lib-search-kbd {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.55;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--fill2, rgba(0, 0, 0, 0.14));
+}
+.lib-search-filters {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--fill2, rgba(0, 0, 0, 0.08));
+}
+.lib-search-chip {
+  border: 1px solid var(--fill2, rgba(0, 0, 0, 0.12));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0.72;
+}
+.lib-search-chip[aria-selected="true"] {
+  background: var(--fill2, rgba(0, 0, 0, 0.1));
+  opacity: 1;
+  font-weight: 600;
+}
+.lib-search-results {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lib-search-empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.6;
+}
+.lib-search-item {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 9px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lib-search-item:hover,
+.lib-search-item[aria-selected="true"] {
+  background: var(--fill2, rgba(0, 0, 0, 0.08));
+}
+.lib-search-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+.lib-search-top b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.lib-search-top small {
+  font-size: 11px;
+  opacity: 0.58;
+  white-space: nowrap;
+}
+.lib-search-snippet {
+  font-size: 12.5px;
+  opacity: 0.74;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Phase 6 — Tags, Reading Journal, Commonplace Card & Export */
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--fill2, rgba(0, 0, 0, 0.08));
+}
+.tag-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 1px;
+  opacity: 0.65;
+  font: inherit;
+  line-height: 1;
+}
+.journal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.journal-stat {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill2, rgba(0, 0, 0, 0.05));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.journal-stat b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.journal-stat small {
+  font-size: 11px;
+  opacity: 0.62;
+}
+.commonplace-card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--fill2, rgba(0, 0, 0, 0.1));
+  background: var(--fill2, rgba(0, 0, 0, 0.04));
+  color: inherit;
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.commonplace-card blockquote {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  font-style: italic;
+}
+.commonplace-card small {
+  font-size: 11.5px;
+  opacity: 0.65;
+}

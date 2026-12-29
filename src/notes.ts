@@ -86,3 +86,34 @@ export function exportNotesMarkdown(bookTitle: string, notes: Note[]): string {
   }
   return lines.join('\n');
 }
+
+/** Export notes across multiple books (e.g., a tag or smart-shelf collection) as clean Markdown. */
+export function exportCollectionMarkdown(
+  title: string,
+  items: readonly { book: { title: string; author?: string }; notes: Note[] }[],
+): string {
+  const lines: string[] = [`# ${title} — Notes Collection`, ''];
+  let wrote = false;
+  for (const item of items) {
+    const list = activeNotes(item.notes);
+    if (!list.length) continue;
+    wrote = true;
+    const heading = item.book.author ? `${item.book.title} — ${item.book.author}` : item.book.title;
+    lines.push(`## ${heading}`, '');
+    for (const n of list) {
+      lines.push(`### Page ${n.page}`);
+      if (n.anchor.kind === 'text' && n.anchor.quote) {
+        lines.push(`> ${n.anchor.quote.replace(/\n/g, '\n> ')}`);
+        lines.push('');
+      }
+      if (n.body) {
+        lines.push(n.body);
+        lines.push('');
+      }
+    }
+  }
+  if (!wrote) {
+    lines.push('_No notes in this collection yet._');
+  }
+  return lines.join('\n');
+}
