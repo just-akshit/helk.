@@ -136,7 +136,7 @@ export async function makeBackup(metas: BookMeta[], step: BackupStep = () => {})
   const json = new Blob([JSON.stringify({ folio: VERSION, made: made.toISOString(), books, marks, shelves: loadShelves(), settings })], { type: 'application/json' });
   const out = await zip([{ name: 'library.json', blob: json }, ...files], (i: number) => step(i, files.length + 1, i ? files[i - 1].title || '' : ''));
   const day = [made.getFullYear(), made.getMonth() + 1, made.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
-  return new File([out], `Folio ${day}.zip`, { type: 'application/zip' });
+  return new File([out], `Helk ${day}.zip`, { type: 'application/zip' });
 }
 
 /** Is this file a backup? → what is in it, or null. */

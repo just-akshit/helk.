@@ -581,7 +581,7 @@ export class Pdf {
       : '';
     objs[catalog] =
       `<< /Type /Catalog /Pages ${tree} 0 R${marks}${labels}${this.info.lang ? ` /Lang (${this.info.lang.replace(/[^\w-]/g, '')})` : ''} >>`;
-    const info = add(`<< /Title ${text(this.info.title)} /Author ${text(this.info.author)} /Producer (Folio) >>`);
+    const info = add(`<< /Title ${text(this.info.title)} /Author ${text(this.info.author)} /Producer (Helk) >>`);
     // all of it in a row
     const parts: Uint8Array[] = [];
     let at = 0;
