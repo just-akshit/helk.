@@ -51,8 +51,8 @@ For step-by-step implementation details, files, and verification commands, see [
 
 ### Active Queue — Phase 5: Desktop without Electron (Tauri v2)
 - [x] **Design spec** — [docs/superpowers/specs/2026-12-29-helk-tauri-desktop-design.md](./superpowers/specs/2026-12-29-helk-tauri-desktop-design.md)
-- [ ] **Slice 5A — Helk branding + Tauri scaffold** — Rename user-facing Folio → Helk, `window.helk`, `src-tauri/`, icons, minimal `src/desktop.ts`
-- [ ] **Slice 5B — Desktop parity** — File associations (`.pdf`, `.epub`, `.txt`, `.md`, `.xml`), single-instance handoff, safe-close flush, native menus, window state, CSP, updater
+- [x] **Slice 5A — Helk branding + Tauri scaffold** — Rename user-facing Folio → Helk, `window.helk`, `src-tauri/`, icons, minimal `src/desktop.ts`
+- [x] **Slice 5B — Desktop parity** — File associations (`.pdf`, `.epub`, `.txt`, `.md`, `.xml`), single-instance handoff, safe-close flush, native menus, window state, CSP, updater
 - [ ] **Slice 5C — CI & Electron retirement** — Cross-platform Tauri CI installers, verify parity, delete `desktop/` Electron
 
 ### Deferred — Production Deploy & iPhone Testing

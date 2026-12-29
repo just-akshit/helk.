@@ -909,6 +909,12 @@ class App {
     this.reader.saveNow();
   }
 
+  /** Save what is debounced, then wait for the library's queued IndexedDB writes to commit. */
+  async flush(): Promise<void> {
+    this.saveNow();
+    await store.flush();
+  }
+
   // ---------------------------------------------------------------- your shelves
   createShelf(name: string): ShelfDef {
     const s: ShelfDef = { id: newShelfId(), name: (name || '').trim().slice(0, 40) || 'New shelf' };

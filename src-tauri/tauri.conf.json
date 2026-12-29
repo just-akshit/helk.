@@ -19,11 +19,22 @@
         "minWidth": 480,
         "minHeight": 480,
         "backgroundColor": "#e6e3db",
-        "useHttpsScheme": true
+        "useHttpsScheme": true,
+        "visible": false,
+        "create": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-hj9YLHtXa6XlhEuI0Piw3nIiX7fW9qt8Edtric8vsHM='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; connect-src 'self' data: blob: https: ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-hj9YLHtXa6XlhEuI0Piw3nIiX7fW9qt8Edtric8vsHM='; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; connect-src 'self' data: blob: https: ipc: http://ipc.localhost ws://localhost:5173 http://localhost:5173; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDNBMkM2ODk0RUI2RUIwRjMKUldUenNHN3JsR2dzT3RudjVrRUVwMVBmRnBlOGtCU09Kd0VwaFk2M1RBZ2ZSZnNSeFdkNHNhQ3YK",
+      "endpoints": [
+        "https://github.com/just-akshit/helk/releases/latest/download/latest.json"
+      ]
     }
   },
   "bundle": {
@@ -38,6 +49,48 @@
     ],
     "copyright": "GPL-3.0-only. Upstream Folio © 2026 proclus381.",
     "shortDescription": "Personal 3D bookshelf and reader for PDFs, EPUBs, and texts",
-    "longDescription": "Helk is an offline-first personal 3D bookshelf and reader for PDFs, EPUBs, and plain texts with ink, highlights, typed notes, and optional sync."
+    "longDescription": "Helk is an offline-first personal 3D bookshelf and reader for PDFs, EPUBs, and plain texts with ink, highlights, typed notes, and optional sync.",
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "name": "PDF document",
+        "description": "PDF document",
+        "mimeType": "application/pdf",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["epub"],
+        "name": "EPUB book",
+        "description": "EPUB book",
+        "mimeType": "application/epub+zip",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["txt"],
+        "name": "Text",
+        "description": "Text document",
+        "mimeType": "text/plain",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["md"],
+        "name": "Markdown text",
+        "description": "Markdown text",
+        "mimeType": "text/markdown",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["xml"],
+        "name": "XML document",
+        "description": "XML document",
+        "mimeType": "application/xml",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }
