@@ -16,7 +16,7 @@ For step-by-step implementation details, files, and verification commands, see [
 | **Task D. Repo Hygiene** | Dependabot PR #1 closed cleanly (legacy Electron retiring in Phase 5) | **Done** |
 | **Task E1. E2E Encryption** | Web Crypto AES-256-GCM payload & blob encryption + PBKDF2-SHA256 310k + Settings passphrase (PR #15) | **Done** (`5d4c1b3`) |
 | **TypeScript Migration** | All frontend modules migrated (`107 .ts`, `0 .js` in `src/`) + Vite dev worker fix (PRs #16–#31) | **Done** (`1a49701`) |
-| **5. Desktop without Electron** | Tauri v2 shell replacing Electron (Slice 5A scaffold in progress) | **In Progress** |
+| **5. Desktop without Electron** | Tauri v2 shell replacing Electron; cross-platform CI installers; legacy `desktop/` retired | **Done** |
 | **6. Depth & Delight** | Search, tags, stats, dictionary, read-aloud, Pencil, Android | Queued |
 | **4. Helk for iPhone** | PWA first → Capacitor → thin Swift shell (deferred until after 5 & 6) | Deferred |
 | **Task E2. Production Deploy** | Railway/R2 production deployment (deferred until app is feature-complete) | Deferred |
@@ -49,11 +49,11 @@ For step-by-step implementation details, files, and verification commands, see [
 
 ## Next Queue
 
-### Active Queue — Phase 5: Desktop without Electron (Tauri v2)
+### Completed — Phase 5: Desktop without Electron (Tauri v2)
 - [x] **Design spec** — [docs/superpowers/specs/2026-12-29-helk-tauri-desktop-design.md](./superpowers/specs/2026-12-29-helk-tauri-desktop-design.md)
 - [x] **Slice 5A — Helk branding + Tauri scaffold** — Rename user-facing Folio → Helk, `window.helk`, `src-tauri/`, icons, minimal `src/desktop.ts`
 - [x] **Slice 5B — Desktop parity** — File associations (`.pdf`, `.epub`, `.txt`, `.md`, `.xml`), single-instance handoff, safe-close flush, native menus, window state, CSP, updater
-- [ ] **Slice 5C — CI & Electron retirement** — Cross-platform Tauri CI installers, verify parity, delete `desktop/` Electron
+- [x] **Slice 5C — CI & Electron retirement** — Cross-platform Tauri CI installers (PR #32, `b1104c3`), legacy `desktop/` Electron removed
 
 ### Deferred — Production Deploy & iPhone Testing
 - [ ] **Task E2 — Railway Deploy (R2 deferred until public launch)** — Minimal `server/Dockerfile`, persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod
