@@ -79,11 +79,13 @@ Replace the single generic chamberstick / banker's / chimney silhouettes with th
 | **Desk / Reading** | Carved travertine arc base + patinated bronze dome shade | Walnut-and-brass stem lamp with curved amber glass bell shade | Articulated blackened-steel architect's lamp with faceted bronze hood & dimmer |
 | **Bookcase Overhead** | Recessed downlights inside carved stone arch bays | Mid-century brass canopy spots above each bay | Miniature museum track spotlights with subtle dust motes |
 
-### Fallback & Delivery Strategy
+### Implementation Approach (Procedural Three.js)
 
-- Existing `assets/light/*.webp` cards remain intact for the default `light`, `dark`, and `color` modes.
-- New theme-paired fixtures load lazily only when a new theme is selected, keeping initial bundle size and offline-first startup fast.
-- Until custom Blender/sprite renders are exported for a given fixture, the shader tint/silhouette fallback ensures every theme renders cleanly with zero broken images.
+- Default `light`, `dark`, and `color` modes continue to use the existing `assets/light/*.webp` sprite cards unchanged.
+- The three new theme-paired lighting suites (**Roman Travertine**, **Retro Amber**, **Ancient Archive**) are built as **procedural 3D Three.js meshes** in a new `src/fixtures.ts` module (`LatheGeometry`, `ExtrudeGeometry`, `TubeGeometry`, and `MeshStandardMaterial` / `MeshPhysicalMaterial` for travertine, bronze, blackened steel, walnut, brushed brass, and smoked/amber glass).
+- All flames and smoke curls **reuse Helk's existing live GLSL flame & smoke shaders** from `src/lampshow.ts` (`FLAME_VERT` / `FLAME_FRAG` / `SMOKE_VERT` / `SMOKE_FRAG`), mounted at each fixture's wick coordinates.
+- Because the fixtures are true 3D geometry, they respond live to spotlight direction, room dimming, camera parallax (Shelf / Desk / Bookcase zoom), and interactive hardware animation (melting beeswax taper height, rotatable brass dimmer dial, tilting architect hood).
+- Zero new pre-rendered `.webp` sprite packs are required; optional Blender-authored `.glb` upgrades can swap into the same fixture slot later.
 
 ## 7. Zoom-Out 3D Bookcase / Alcove View (Slice 2)
 
@@ -105,14 +107,15 @@ A dedicated module `src/bookcase.ts` renders the zoomed-out library view when th
 - `src/stage.ts` — Add analytic spotlight cone uniforms (`spotPos`, `spotRadius`, `spotIntensity`, `spotColor`) and gentle edge dimming.
 - `src/shelf.ts` — Add two-stage hover tilt + single-click peek state, smooth spotlight target tracking, and horizontal drag settling.
 - `src/bookcase.ts` *(new, Slice 2)* — Zoom-out multi-tier alcove/bookcase layout, camera pull-back state, and bay hit-testing.
-- `src/lampshow.ts` — Add theme-aware fixture asset lookup with clean fallback to existing sprite cards and click-to-toggle hit target.
+- `src/fixtures.ts` *(new, Slice 2)* — Procedural Three.js 3D builders for theme-paired candle, oil/hearth, desk lamp, and overhead bookcase bay fixtures with named pivot/wick anchors.
+- `src/lampshow.ts` — Swap between existing sprite cards (`light`/`dark`/`color`) and procedural Three.js fixtures (`roman`/`retro`/`archive`), reusing the live flame/smoke shaders and adding click-to-toggle hit target.
 - `src/ui-panel.ts` — Add theme picker swatches in the existing Light & Room popover (no cluttered new chrome).
 - `test/themes.test.ts` *(new)* — Unit tests for theme lookup, persistence fallback, spotlight math/clamping, and peek state transitions.
 
 ## 9. Error Handling & Invariants
 
 - **Offline-first:** All theme textures and fixture sprites are local static assets; zero external network requests.
-- **Graceful asset fallback:** Missing theme fixture sprites fall back cleanly to the existing light cards without console errors or blank geometry.
+- **Graceful fallback:** Fixture construction uses pure procedural geometry with no external asset downloads; default modes retain existing local `assets/light/*.webp` cards.
 - **No data loss:** Existing `folio-library`, `folio-pages`, `folio-text` IndexedDB databases and `folio.*` settings remain compatible.
 - **Frame-rate safety:** All spotlighting is analytic in existing shader passes; dust motes (in `archive`) are capped and disabled under `prefers-reduced-motion`.
 
@@ -143,5 +146,5 @@ npm run build
 1. **Slice 1 — Theme Engine, Per-Book Spotlight & Two-Stage Interaction**
    - `src/themes.ts`, `src/palette.ts`, `src/shelfdeco.ts`, `src/stage.ts`, `src/shelf.ts`, `src/ui-panel.ts`, `test/themes.test.ts`.
    - Ship Roman Travertine, Retro Amber, and Ancient Archive on the existing shelf with smooth per-book spotlights and hover/peek/open interactions.
-2. **Slice 2 — Zoom-Out 3D Bookcase / Alcove View & Theme-Paired Fixtures**
-   - `src/bookcase.ts`, camera transition, interactive on-shelf light toggle/dimmer, and lazy-loaded theme-paired candle/lamp/oil fixtures in `src/lampshow.ts`.
+2. **Slice 2 — Zoom-Out 3D Bookcase / Alcove View & Procedural 3D Fixtures**
+   - `src/bookcase.ts`, `src/fixtures.ts`, camera transition, interactive on-shelf light toggle/dimmer, and theme-paired Three.js candle/lamp/oil fixtures wired into `src/lampshow.ts`.
