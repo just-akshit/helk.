@@ -294,37 +294,39 @@ mod tests {
 
     #[test]
     fn books_in_parses_paths_urls_and_skips_non_books() {
-        let cwd = Path::new("/work/helk");
+        let dir = tempdir().unwrap();
+        let cwd = dir.path();
+        let abs_pdf = cwd.join("A.pdf");
+        let space_txt = cwd.join("My Book.txt");
+        let space_url = Url::from_file_path(&space_txt).unwrap().to_string();
+        let zip_url = Url::from_file_path(cwd.join("not-a-book.zip")).unwrap().to_string();
+        let relative = PathBuf::from("shelf").join("relative.epub");
         let args = vec![
             "/Applications/Helk.app/Contents/MacOS/helk".to_string(),
-            "/books/A.pdf".to_string(),
+            abs_pdf.to_string_lossy().into_owned(),
             "--flag.pdf".to_string(),
             "cover.png".to_string(),
-            "shelf/relative.epub".to_string(),
-            "file:///tmp/My%20Book.txt".to_string(),
-            "file:///tmp/not-a-book.zip".to_string(),
+            relative.to_string_lossy().into_owned(),
+            space_url,
+            zip_url,
         ];
         assert_eq!(
             books_in(&args, cwd),
-            vec![
-                PathBuf::from("/books/A.pdf"),
-                PathBuf::from("/work/helk/shelf/relative.epub"),
-                PathBuf::from("/tmp/My Book.txt"),
-            ]
+            vec![abs_pdf, cwd.join(&relative), space_txt]
         );
     }
 
     #[test]
     fn books_in_ignores_malformed_file_urls() {
+        let dir = tempdir().unwrap();
+        let valid = dir.path().join("valid.md");
+        let valid_url = Url::from_file_path(&valid).unwrap().to_string();
         let args = vec![
             "helk".to_string(),
             "file://".to_string(),
-            "file:///tmp/valid.md".to_string(),
+            valid_url,
         ];
-        assert_eq!(
-            books_in(&args, Path::new("/work")),
-            vec![PathBuf::from("/tmp/valid.md")]
-        );
+        assert_eq!(books_in(&args, dir.path()), vec![valid]);
     }
 
     #[test]
