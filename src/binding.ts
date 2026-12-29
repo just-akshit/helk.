@@ -69,7 +69,7 @@ export const BINDINGS: Record<BindingKind, BindingDef> = {
   // tile, height: as bindings.py printed them (cm); relief, how much of its slope shows; tone, of its own colour;
   // rough; gloss, of what it mirrors; fuzz, the soft light on its fibres seen from the side; wear, along the edges
   cloth: { label: 'Cloth', tile: 5.4, height: 0.01942, relief: 0.8, tone: 1.5, rough: 0.72, gloss: 0.55, fuzz: 0.3, wear: 0.3 },
-  leather: { label: 'Leather', tile: 6, height: 0.01647, relief: 1.05, tone: 1.05, rough: 0.37, gloss: 1, fuzz: 0, wear: 0.4 },
+  leather: { label: 'Leather', tile: 6, height: 0.02693, relief: 0.9, tone: 1.0, rough: 0.36, gloss: 1.45, fuzz: 0, wear: 0.4 },
 };
 const isBindingKind = (k: unknown): k is BindingKind => typeof k === 'string' && Object.prototype.hasOwnProperty.call(BINDINGS, k);
 
@@ -301,8 +301,14 @@ void main() {
   float metal = stamp * smoothstep(0.18, 0.32, base.r) * step(base.g * 1.2, base.r) * step(base.b * 1.5, base.g);
   // (it lies over the threads and shows them, and misses the deepest gaps between them)
   float miss = metal * smoothstep(0.34, 0.14, s.a);
+  float iron = mix(0.8, 0.42, metal);
+#ifdef YEARS
+  // (a hot iron has pressed the grain of a skin flat before the gold went on)
+  miss *= 1.0 - 0.9 * leather;
+  iron = mix(iron, 0.86, leather);
+#endif
   metal *= 1.0 - 0.7 * miss;
-  vec2 slope = (s.rg * 2.0 - 1.0) * ${SLOPE.toFixed(1)} * feel.x * (1.0 - mix(0.8, 0.42, metal) * stamp) * (1.0 - flat1);
+  vec2 slope = (s.rg * 2.0 - 1.0) * ${SLOPE.toFixed(1)} * feel.x * (1.0 - iron * stamp) * (1.0 - flat1);
 #ifdef STAMPED
   // the edge of an impression, no finer than what a pixel shows
   vec2 e = max(artPx, fwidth(vUv));

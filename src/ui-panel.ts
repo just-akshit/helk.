@@ -9,6 +9,21 @@ import { SPINES } from './stamping.ts';
 import * as store from './store.ts';
 import { CLOTHS, CLOTH_NAMES } from './textures.ts';
 import { flagsOf } from './markers.ts';
+import { addTag, collectAllTags, removeTag } from './tags.ts';
+import { computeSummary, formatDuration, localDateKey, pickCommonplaceNote, type ReadingDay } from './stats.ts';
+import { exportCollectionMarkdown, exportNotesMarkdown } from './notes.ts';
+
+function downloadMarkdown(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 import { Numbers, fold } from './text.ts';
 import { $, books, choose, esc, field, fill, slider, typing } from './ui-common.ts';
 import { SKIN_TILES, coverPic, spinePic, spineSize, tile } from './ui-pictures.ts';
@@ -230,7 +245,8 @@ export class PanelUI {
     const body = this.openPanel(
       'index',
       books(metas.length),
-      `<div class="confirm" id="bulk-confirm" style="margin:4px 0 12px" hidden><button type="button" class="btn red" data-act="yes" aria-label="Delete them">${ICON.trash}<b class="count"></b>${ICON.check}</button><button type="button" class="btn" data-act="no" aria-label="Keep them">${ICON.close}</button></div>
+      `<div id="idx-journal"></div>
+       <div class="confirm" id="bulk-confirm" style="margin:4px 0 12px" hidden><button type="button" class="btn red" data-act="yes" aria-label="Delete them">${ICON.trash}<b class="count"></b>${ICON.check}</button><button type="button" class="btn" data-act="no" aria-label="Keep them">${ICON.close}</button></div>
        <ul class="rows books">${metas
          .map((m) => {
            const s = spineSize(app, m);
@@ -323,6 +339,64 @@ export class PanelUI {
       if (app.reader.isOpen) app.openBookById(id);
       else app.selectBook(id);
     });
+
+    // Calm Reading Journal & daily Commonplace Card (Slice 6C) + tag export (Slice 6D).
+    const journalEl = body.querySelector<HTMLElement>('#idx-journal');
+    if (journalEl) {
+      let days: ReadingDay[] = [];
+      try {
+        const raw = JSON.parse(localStorage.getItem('helk.readingDays') || '[]');
+        if (Array.isArray(raw)) days = raw as ReadingDay[];
+      } catch {
+        days = [];
+      }
+      const today = localDateKey();
+      const summary = computeSummary(days, metas, today);
+      const tags = collectAllTags(metas);
+      const statsHtml = `<div class="journal-grid">
+        <div class="journal-stat"><b>${esc(formatDuration(summary.todayMs))}</b><small>Today</small></div>
+        <div class="journal-stat"><b>${summary.streakDays > 0 ? `${summary.streakDays} d` : '—'}</b><small>Streak</small></div>
+        <div class="journal-stat"><b>${summary.booksFinished}</b><small>Finished</small></div>
+      </div>`;
+      const tagRowHtml = tags.length
+        ? `<div class="tag-list">${tags
+            .slice(0, 12)
+            .map((t) => `<button type="button" class="tag-chip" data-export-tag="${esc(t.tag)}" title="Export notes for #${esc(t.tag)}">#${esc(t.tag)} <small>${t.count}</small></button>`)
+            .join('')}</div>`
+        : '';
+      journalEl.innerHTML = statsHtml + tagRowHtml;
+
+      journalEl.querySelectorAll<HTMLElement>('[data-export-tag]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tag = btn.dataset.exportTag ?? '';
+          if (!tag) return;
+          const matching = metas.filter((m) => Array.isArray(m.tags) && m.tags.some((t) => t.toLowerCase() === tag.toLowerCase()));
+          const items = await Promise.all(matching.map(async (book) => ({ book, notes: await store.getNotes(book.id) })));
+          const md = exportCollectionMarkdown(`#${tag}`, items);
+          downloadMarkdown(`${tag.toLowerCase().replace(/[^a-z0-9]+/gi, '-')}-notes.md`, md);
+          this.toast(`Exported #${tag} notes`);
+        });
+      });
+
+      void store.getAllActiveNotes().then((allNotes) => {
+        if (this.panelMode !== 'index' || !journalEl.isConnected) return;
+        const pick = pickCommonplaceNote(allNotes, today);
+        if (!pick) return;
+        const book = metas.find((m) => m.id === pick.bookId);
+        if (!book) return;
+        const quote = (pick.anchor.kind === 'text' ? pick.anchor.quote.trim() : '') || pick.body.trim();
+        if (!quote) return;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'commonplace-card';
+        card.innerHTML = `<blockquote>“${esc(quote.slice(0, 180))}${quote.length > 180 ? '…' : ''}”</blockquote><small>${esc(book.title)} · p. ${pick.page}</small>`;
+        card.addEventListener('click', () => {
+          this.closePanel();
+          app.openBookById(book.id, pick.page);
+        });
+        journalEl.appendChild(card);
+      }).catch(() => {});
+    }
   }
 
   // ------------------------------------------------------------------ one of your shelves
@@ -612,6 +686,7 @@ export class PanelUI {
            <input id="f-new-shelf" placeholder="Its name" aria-label="Name of the new shelf" autocomplete="off" enterkeyhint="done" hidden>
            <input id="f-section" value="${esc(meta.section || '')}" placeholder="Section" aria-label="Section" autocomplete="off" enterkeyhint="done" list="f-sections"${meta.shelf ? '' : ' hidden'}>
            <datalist id="f-sections">${SECTIONS_OF(app.metas, meta.shelf).map((x) => `<option value="${esc(x)}">`).join('')}</datalist></div></section>
+         <section><h3>Tags</h3><div class="tag-list" id="d-tags"></div><div class="card"><input id="f-tag-add" placeholder="Add tag and press Enter" aria-label="Add tag" autocomplete="off" enterkeyhint="done"></div></section>
          <section><div class="cloths" role="radiogroup" aria-label="Colour">${this.clothTiles(look)}</div></section>
          <section><div class="kinds" role="radiogroup" aria-label="Bound in">${this.kinds(bindingKind(look), look.cloth)}<button type="button" class="btn" data-act="material-all">All books</button></div></section>
          <section><div class="covers" id="d-covers"></div></section>
@@ -619,7 +694,7 @@ export class PanelUI {
          ${meta.text ? `<section><button type="button" class="more" data-act="type">${ICON.type}<span>Type</span>${ICON.right}</button></section>` : ''}
          <section><h3>Paper</h3><div id="pe-book"></div><button type="button" class="btn" data-act="paper-lib"${meta.paper ? '' : ' hidden'}>Like the others</button></section>
          <section><p class="quiet">${esc(meta.fileName || '')}<br>${bytes(meta.size)}, ${meta.turned || meta.pages} pages</p>
-           <div class="confirm" style="margin-top:12px"><button type="button" class="btn" data-act="export" aria-label="Export the PDF with its marks" title="Export the PDF with its marks" style="flex:1">${ICON.share}</button><div style="flex:1">${binRow('remove', 'Remove the book', 'Remove it, with its marks')}</div></div></section>
+           <div class="confirm" style="margin-top:12px;gap:6px"><button type="button" class="btn" data-act="export-notes" aria-label="Export notes as Markdown" title="Export notes as Markdown" style="flex:1">Notes .md</button><button type="button" class="btn" data-act="export" aria-label="Export the PDF with its marks" title="Export the PDF with its marks" style="flex:1">${ICON.share}</button><div style="flex:1">${binRow('remove', 'Remove the book', 'Remove it, with its marks')}</div></div></section>
        </div>`,
     );
     const panelName = $('panel-name');
@@ -708,6 +783,40 @@ export class PanelUI {
     }
     if (meta.text) q('[data-act="type"]')?.addEventListener('click', () => this.openType(meta));
     q('[data-act="export"]')?.addEventListener('click', () => app.exportBook(meta));
+    q('[data-act="export-notes"]')?.addEventListener('click', async () => {
+      const notes = await store.getNotes(meta.id);
+      const md = exportNotesMarkdown(meta.title, notes);
+      downloadMarkdown(`${(meta.title || 'book').toLowerCase().replace(/[^a-z0-9]+/gi, '-')}-notes.md`, md);
+      this.toast('Exported notes');
+    });
+    const tagsEl = q<HTMLElement>('#d-tags');
+    const tagInput = q<HTMLInputElement>('#f-tag-add');
+    const renderTags = (): void => {
+      if (!tagsEl) return;
+      const list = Array.isArray(meta.tags) ? meta.tags : [];
+      tagsEl.innerHTML = list
+        .map((t) => `<span class="tag-chip">#${esc(t)}<button type="button" data-rm-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">×</button></span>`)
+        .join('');
+    };
+    renderTags();
+    tagsEl?.addEventListener('click', (e: MouseEvent) => {
+      const rm = (e.target as Element | null)?.closest<HTMLElement>('[data-rm-tag]');
+      if (!rm?.dataset.rmTag) return;
+      meta.tags = removeTag(meta.tags, rm.dataset.rmTag);
+      renderTags();
+      void app.updateMeta(meta, {});
+    });
+    if (tagInput) {
+      typing(tagInput, () => {
+        const next = addTag(meta.tags, tagInput.value);
+        if (next.length !== (meta.tags?.length ?? 0)) {
+          meta.tags = next;
+          renderTags();
+          void app.updateMeta(meta, {});
+        }
+        tagInput.value = '';
+      });
+    }
     const rtl = q<HTMLButtonElement>('#d-rtl');
     if (rtl) {
       rtl.addEventListener('click', async () => {

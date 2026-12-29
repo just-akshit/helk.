@@ -4,6 +4,7 @@ import {
   HIGHLIGHT_COLORS,
   activeNotes,
   createNote,
+  exportCollectionMarkdown,
   exportNotesMarkdown,
   tombstoneNote,
   updateNote,
@@ -42,4 +43,21 @@ test('exportNotesMarkdown formats active notes with quotes and skips tombstones'
   assert.doesNotMatch(md, /Gone/);
 
   assert.match(exportNotesMarkdown('Empty', []), /_No notes yet\._/);
+});
+
+test('exportCollectionMarkdown groups active notes by book and handles empty collections', () => {
+  const n1 = createNote({ bookId: 'b1', page: 2, anchor: { kind: 'text', quote: 'Quote A' }, body: 'Note A' }, 10);
+  const n2 = createNote({ bookId: 'b2', page: 9, anchor: { kind: 'rect', x: 0, y: 0, w: 1, h: 1 }, body: 'Note B' }, 20);
+  const md = exportCollectionMarkdown('Philosophy', [
+    { book: { title: 'Meditations', author: 'Marcus Aurelius' }, notes: [n1] },
+    { book: { title: 'Empty Book' }, notes: [] },
+    { book: { title: 'Letters' }, notes: [n2] },
+  ]);
+  assert.match(md, /^# Philosophy — Notes Collection/);
+  assert.match(md, /## Meditations — Marcus Aurelius/);
+  assert.match(md, /### Page 2/);
+  assert.match(md, /> Quote A/);
+  assert.match(md, /## Letters/);
+  assert.doesNotMatch(md, /Empty Book/);
+  assert.match(exportCollectionMarkdown('Empty', []), /_No notes in this collection yet\._/);
 });

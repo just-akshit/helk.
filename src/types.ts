@@ -43,6 +43,8 @@ export interface BookMeta {
   near?: unknown;
   shelf?: string;
   section?: string;
+  tags?: string[];
+  finishedAt?: number;
   order?: number;
   bookmarks: Bookmark[] | number[];
   flagNames?: Record<string, string>;

@@ -13,6 +13,8 @@ import { edgesPicture } from './bookmats.ts';
 import { loadBindings, setDefaultBinding } from './binding.ts';
 import { restyleBookMaterials } from './book3d.ts';
 import { UI } from './ui.ts';
+import { LibrarySearchUI } from './ui-search.ts';
+import { localDateKey, recordSession, type ReadingDay } from './stats.ts';
 import { Loupe } from './loupe.ts';
 import * as store from './store.ts';
 import { makeBackup, openBackup, restoreBackup } from './backup.ts';
@@ -347,6 +349,30 @@ class App {
     this.initRenderer();
     this.initScene();
     this.ui = new UI(this as unknown as ConstructorParameters<typeof UI>[0]) as unknown as AppUI;
+    new LibrarySearchUI({
+      getBooks: () => this.metas as unknown as readonly import('./types.ts').BookMeta[],
+      onOpenHit: (hit) => this.openBookById(hit.bookId, hit.page),
+    });
+    // Quietly track active reading time while a book is open and the window is visible (Slice 6C).
+    let readTick = Date.now();
+    const flushReading = (): void => {
+      const now = Date.now();
+      const dt = now - readTick;
+      readTick = now;
+      if (!this.reader?.isOpen || document.visibilityState !== 'visible' || dt < 1000 || dt > 5 * 60_000) return;
+      try {
+        const raw = JSON.parse(localStorage.getItem('helk.readingDays') || '[]');
+        const days = Array.isArray(raw) ? (raw as ReadingDay[]) : [];
+        const next = recordSession(days, localDateKey(), dt, 0);
+        localStorage.setItem('helk.readingDays', JSON.stringify(next));
+      } catch {}
+    };
+    window.setInterval(flushReading, 30_000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushReading();
+      else readTick = Date.now();
+    });
+    window.addEventListener('pagehide', flushReading);
     this.shelf = new Shelf(this as unknown as ConstructorParameters<typeof Shelf>[0]);
     this.reader = new Reader(this as unknown as ReaderAppHost);
     this.lighting = new Lighting(this as unknown as ConstructorParameters<typeof Lighting>[0]);

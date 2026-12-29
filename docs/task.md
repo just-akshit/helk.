@@ -17,7 +17,7 @@ For step-by-step implementation details, files, and verification commands, see [
 | **Task E1. E2E Encryption** | Web Crypto AES-256-GCM payload & blob encryption + PBKDF2-SHA256 310k + Settings passphrase (PR #15) | **Done** (`5d4c1b3`) |
 | **TypeScript Migration** | All frontend modules migrated (`107 .ts`, `0 .js` in `src/`) + Vite dev worker fix (PRs #16–#31) | **Done** (`1a49701`) |
 | **5. Desktop without Electron** | Tauri v2 shell replacing Electron; cross-platform CI installers; legacy `desktop/` retired | **Done** |
-| **6. Depth & Delight** | Search, tags, stats, dictionary, read-aloud, Pencil, Android | Queued |
+| **6. Depth & Delight** | Search (`Cmd/Ctrl+K`), tags & smart shelves, calm reading journal & commonplace card, note-collection export | **In Progress (6A–6D built)** |
 | **4. Helk for iPhone** | PWA first → Capacitor → thin Swift shell (deferred until after 5 & 6) | Deferred |
 | **Task E2. Production Deploy** | Railway/R2 production deployment (deferred until app is feature-complete) | Deferred |
 
@@ -59,15 +59,22 @@ For step-by-step implementation details, files, and verification commands, see [
 - [ ] **Task E2 — Railway Deploy (R2 deferred until public launch)** — Minimal `server/Dockerfile`, persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod
 - [ ] **Task F — Phase 4: Helk on iPhone (PWA First)** — HTTPS preview test on real iPhone, mobile layout/perf polish, later Capacitor / thin Swift shell
 
+### Deferred — Interactive Bookshelf, Themes, Lighting & Artistic Extras
+- [ ] **Spec saved for later** — [docs/superpowers/specs/2026-12-29-helk-bookshelf-themes-design.md](./superpowers/specs/2026-12-29-helk-bookshelf-themes-design.md)
+  - Themes: Roman Travertine, Retro Amber, Ancient Archive (Dither added separately later; no slot)
+  - Per-book dynamic spotlight, two-stage hover/peek/open interaction, zoom-out 3D bookcase
+  - 7 selected procedural Three.js lighting fixtures (2 candles, 3 desk lamps, 2 oil lamps; optional Blender `.glb` upgrades later)
+  - Section 12 backlog: dust motes, time-of-day window light, shadow rays, shelf props, silk bookmark ribbons, ex-libris bookplates, ambient soundscape, quiet-hours transitions
+
 ---
 
 ## Phase 6 — Depth & Delight (in value order)
 
-- [ ] Library-wide full-text search
-- [ ] Tags and smart shelves
-- [ ] Reading stats, streaks, and goals
-- [ ] Dictionary lookup
+- [x] Library-wide full-text search (`Cmd/Ctrl+K`) — `src/library-search.ts`, `src/ui-search.ts`, `test/library-search.test.ts`
+- [x] Tags and smart shelves — `src/tags.ts`, `src/arrange.ts`, `src/ui-panel.ts`, `test/tags.test.ts`
+- [x] Reading stats, streaks, and daily Commonplace Card — `src/stats.ts`, `src/ui-panel.ts`, `src/main.ts`, `test/stats.test.ts`
+- [x] Share/export note collections (per book & per tag Markdown) — `src/notes.ts`, `src/ui-panel.ts`, `test/notes.test.ts`
+- [x] Dictionary lookup — `src/dictionary.ts`, `src/ui-book.ts` (`Define` in selection bar, offline-cached), `test/dictionary.test.ts`
 - [ ] Read-aloud
 - [ ] Apple Pencil / Scribble refinements
 - [ ] Android app
-- [ ] Share/export note collections
