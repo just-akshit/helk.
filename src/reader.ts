@@ -297,6 +297,7 @@ export class Reader {
   near?: boolean;
   _saveT: ReturnType<typeof setTimeout> | number = 0;
   _ahead: ReturnType<typeof setTimeout> | number = 0;
+  _neighborWarm: ReturnType<typeof setTimeout> | number = 0;
   _years: ReturnType<typeof setTimeout> | number = 0;
   _at?: { x?: number; z?: number; a?: number };
 
@@ -711,6 +712,7 @@ export class Reader {
     this.dropThumbs();
     this.text = this.nums = null;
     clearTimeout(this._ahead);
+    clearTimeout(this._neighborWarm);
     clearTimeout(this._years);
     renderQueue.lanes = 1;
     pagestore.trim();

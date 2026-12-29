@@ -8,6 +8,7 @@ import { firstInside, onRight } from './leaves.ts';
 import * as pagestore from './pagestore.ts';
 import * as store from './store.ts';
 import { Painter, type PaintedPage } from './painter.ts';
+import { isLowMemoryDevice, readPowerSave } from './perf.ts';
 
 const HEAVY = 330; // a page that takes longer than this (ms) is worth keeping
 const FINER = 1.6; // a page's image against its size on the screen
@@ -130,6 +131,7 @@ export class Pages {
   declare pan: { x: number; y: number };
   declare search: unknown;
   declare _ahead: ReturnType<typeof setTimeout> | undefined;
+  declare _neighborWarm: ReturnType<typeof setTimeout> | undefined;
 
   declare sidesOf: (k: number) => [number | null, number | null];
   declare leafWith: (page: number) => number;
@@ -433,20 +435,30 @@ export class Pages {
 
 
   prefetchSpread(s: number, priority = 1): void {
+    const { visit } = this;
     const l = 2 * s + this.d.from - 1;
     const r = l + 1;
     // the place you are at comes first: what was meant for later, or for pages already leafed past, can go
     renderQueue.cancelWhere((j: { ahead?: boolean; page?: number }) => !!j.ahead || (j.page ?? 0) < l - 4 || (j.page ?? 0) > r + 4);
     clearTimeout(this._ahead);
+    clearTimeout(this._neighborWarm);
     this._ahead = setTimeout(() => this.readAhead(), 1800);
     this.ageAhead();
     this.requestPage(r, priority);
     this.requestPage(l, priority);
-    // neighbours (what the next turn reveals)
-    this.requestPage(r + 2, priority + 2);
-    this.requestPage(r + 1, priority + 2);
-    this.requestPage(l - 1, priority + 3);
-    this.requestPage(l - 2, priority + 3);
+    // neighbours (what the next turn reveals) wait until open/turn motion settles so animations stay fluid
+    const warmNeighbors = (): void => {
+      if (!this.active || this.visit !== visit) return;
+      if (this.phase === 'opening' || this.phase === 'closing') {
+        this._neighborWarm = setTimeout(warmNeighbors, 150);
+        return;
+      }
+      this.requestPage(r + 2, priority + 2);
+      this.requestPage(r + 1, priority + 2);
+      this.requestPage(l - 1, priority + 3);
+      this.requestPage(l - 2, priority + 3);
+    };
+    this._neighborWarm = setTimeout(warmNeighbors, this.phase === 'opening' ? 280 : 100);
     if (this.search) this.markFinds();
     this.readyWords();
   }
@@ -459,9 +471,10 @@ export class Pages {
       for (const k of this.leafOf.keys()) for (const n of this.sidesOf(k)) if (n != null) keep.add(n);
       this.ink.evict(keep);
     }
-    // page images kept: this spread and two either side (each ≈ 18 MB on the GPU at an iPad's resolution)
-    const two = this.texH < 2700; // (one of the larger ones: that many more bytes)
-    if (this.pages.size <= (two ? 10 : 7)) return;
+    // page images kept: this spread and two either side (or 1 either side on <=8GB / power-save)
+    const lean = isLowMemoryDevice() || readPowerSave();
+    const two = !lean && this.texH < 2700; // (one of the larger ones: that many more bytes)
+    if (this.pages.size <= (two ? 10 : 6)) return;
     const l = 2 * this.s + this.d.from - 1;
     const lo = l - (two ? 4 : 2);
     const hi = l + (two ? 5 : 3);
