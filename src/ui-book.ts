@@ -9,6 +9,7 @@ import { notesOn } from './textmarks.ts';
 import { $, esc, field, typing } from './ui-common.ts';
 import { wordsUnder } from './words.ts';
 import { HIGHLIGHT_COLORS, activeNotes, createNote, exportNotesMarkdown, tombstoneNote, updateNote } from './notes.ts';
+import { lookupWord, normalizeLookupWord } from './dictionary.ts';
 import type { BookMeta, Note } from './types.ts';
 
 interface OutlineItem {
@@ -159,6 +160,10 @@ export class BookUI {
         r.dropPicked();
         return this.openBook('notes');
       }
+      if (b.dataset.act === 'define') {
+        r.dropPicked();
+        return this.openDefinition(text);
+      }
       this.copyPicked();
     });
   }
@@ -177,6 +182,72 @@ export class BookUI {
       this.toast('Could not copy', 2400);
       return false;
     }
+  }
+
+  /** Calm inline dictionary lookup panel for selected or typed words (Phase 6). */
+  openDefinition(rawText = ''): void {
+    const initial = normalizeLookupWord(rawText);
+    const body = this.openPanel(
+      'define',
+      'Dictionary',
+      `<div class="dict-search"><input id="dict-input" type="search" value="${esc(initial)}" placeholder="Look up a word…" autocomplete="off" spellcheck="false" aria-label="Word to define"></div>
+       <div id="dict-body" class="dict-body"></div>`,
+    );
+    const input = body.querySelector<HTMLInputElement>('#dict-input');
+    const out = body.querySelector<HTMLElement>('#dict-body');
+    if (!input || !out) return;
+
+    let seq = 0;
+    const run = async (query: string): Promise<void> => {
+      const mine = ++seq;
+      const word = normalizeLookupWord(query);
+      if (!word) {
+        out.innerHTML = `<p class="dict-empty">Select a word while reading or type one above.</p>`;
+        return;
+      }
+      out.innerHTML = `<p class="dict-empty">Looking up “${esc(word)}”…</p>`;
+      const res = await lookupWord(word);
+      if (mine !== seq || !out.isConnected) return;
+      if (!res.ok) {
+        out.innerHTML = `<p class="dict-empty">${esc(res.message)}</p>`;
+        return;
+      }
+      const { entry, cached } = res;
+      out.innerHTML = `
+        <div class="dict-head">
+          <h3>${esc(entry.word)}</h3>
+          ${entry.phonetic ? `<span class="dict-phon">${esc(entry.phonetic)}</span>` : ''}
+          ${cached ? `<small class="dict-badge">saved offline</small>` : ''}
+        </div>
+        ${entry.meanings
+          .map(
+            (m) => `<section class="dict-meaning">
+              <div class="dict-pos">${esc(m.partOfSpeech)}</div>
+              <ol class="dict-defs">
+                ${m.definitions
+                  .map(
+                    (d) => `<li>
+                      <p>${esc(d.definition)}</p>
+                      ${d.example ? `<blockquote>“${esc(d.example)}”</blockquote>` : ''}
+                      ${d.synonyms?.length ? `<small class="dict-syn">Similar: ${esc(d.synonyms.join(', '))}</small>` : ''}
+                    </li>`,
+                  )
+                  .join('')}
+              </ol>
+            </section>`,
+          )
+          .join('')}`;
+    };
+
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void run(input.value);
+      }
+    });
+    void run(initial);
+    input.focus();
+    input.select();
   }
 
   /** The loupe: through the open book, or on the shelf through all of them. */

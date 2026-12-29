@@ -74,7 +74,7 @@ For step-by-step implementation details, files, and verification commands, see [
 - [x] Tags and smart shelves — `src/tags.ts`, `src/arrange.ts`, `src/ui-panel.ts`, `test/tags.test.ts`
 - [x] Reading stats, streaks, and daily Commonplace Card — `src/stats.ts`, `src/ui-panel.ts`, `src/main.ts`, `test/stats.test.ts`
 - [x] Share/export note collections (per book & per tag Markdown) — `src/notes.ts`, `src/ui-panel.ts`, `test/notes.test.ts`
-- [ ] Dictionary lookup
+- [x] Dictionary lookup — `src/dictionary.ts`, `src/ui-book.ts` (`Define` in selection bar, offline-cached), `test/dictionary.test.ts`
 - [ ] Read-aloud
 - [ ] Apple Pencil / Scribble refinements
 - [ ] Android app
