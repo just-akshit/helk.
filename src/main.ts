@@ -2017,8 +2017,8 @@ class App {
     this.clock += dt;
 
     let busy = false;
-    if (this.shelf.update(dt)) busy = true;
     if (this.reader.update(dt, this.clock)) busy = true;
+    if (this.shelf.update(dt)) busy = true;
     if (this.magnifier.enabled && this.magnifier.update(dt)) busy = true;
     const lightFps = this.lighting.update(dt);
     if (this.palette.update(dt, this.lighting.evening)) busy = true;

@@ -34,7 +34,7 @@ import type { BookDimsLike, PaperResultLike, ShelfBookMeta, ShelfEntry, ShelfApp
 // (s) A book opens a few leaves short of your place, as a hand opens it; those last ones fall over after the cover.
 const UP = new THREE.Vector3(0, 1, 0);
 const OPEN = { lift: 0.42, travelAt: 0.3, travel: 1.15, coverAt: 0.45, cover: 1.0, gapAt: 0.15, gap: 1.0, short: 3 };
-const CLOSE = { swing: 0.6, travelAt: 0.24, travel: 0.8, settleAt: 0.97, settle: 0.45, gapAt: 0.35, gap: 0.9, done: 1.47 };
+const CLOSE = { swing: 0.6, travelAt: 0.24, travel: 0.8, settleAt: 0.97, settle: 0.45, gapAt: 0.72, gap: 0.75, done: 1.47 };
 
 /**
  * How deep a book's pages dive into the fold (BlockShape; 1: as deep as they like). Printed close to the spine, as a tightly
@@ -810,7 +810,7 @@ export class Reader {
       this.twist(this.shelfPose(P.a), 0, true);
       const way = seg(tl, CLOSE.travelAt, CLOSE.travel, easeInOutCubic);
       blendPose(P.out, P.from, P.b, way);
-      this.app.stage.strength = way;
+      this.app.stage.strength = seg(tl, 0.05, 0.95, easeInOutCubic);
       blendPose(P.out, P.out, P.a, seg(tl, CLOSE.settleAt, CLOSE.settle, easeOutCubic));
       this.applyPose(this.twist(P.out, open));
       this.app.shelf.openGap = 1 - seg(tl, CLOSE.gapAt, CLOSE.gap, easeInOutCubic);
