@@ -74,10 +74,12 @@ Replace the single generic chamberstick / banker's / chimney silhouettes with th
 
 | Light Slot | Roman Travertine (`roman`) | Retro Amber (`retro`) | Ancient Archive (`archive`) |
 | --- | --- | --- | --- |
-| **Candle** | Fluted travertine pedestal cup + aged bronze ring + beeswax taper | Fluted smoked-amber borosilicate votive on brushed-brass plinth | Blackened-iron & smoked-brass ribbed scholar's lantern with raw tallow pillar |
-| **Oil / Hearth** | Modern geometric *lucerna* (terracotta & burnished bronze) | Ribbed amber glass & spun-brass hurricane table lamp | Heavy smoked-glass & blackened-brass apothecary vessel with flat wick |
-| **Desk / Reading** | Carved travertine arc base + patinated bronze dome shade | Walnut-and-brass stem lamp with curved amber glass bell shade | Articulated blackened-steel architect's lamp with faceted bronze hood & dimmer |
+| **Candle** | *(no selection yet — travertine pedestal dropped)* | **Selected:** Fluted smoked-amber borosilicate votive on brushed-brass plinth | **Selected:** Blackened-iron & smoked-brass ribbed scholar's lantern with raw tallow pillar |
+| **Oil / Hearth** | *(no selection yet — terracotta lucerna dropped)* | **Selected:** Ribbed amber glass & spun-brass hurricane table lamp | **Selected:** Heavy smoked-glass & blackened-brass apothecary vessel with flat wick |
+| **Desk / Reading** | **Selected:** Carved travertine arc base + patinated bronze dome shade | **Selected:** Walnut-and-brass stem lamp with curved amber glass bell shade | **Selected:** Articulated blackened-steel architect's lamp with faceted bronze hood & dimmer |
 | **Bookcase Overhead** | Recessed downlights inside carved stone arch bays | Mid-century brass canopy spots above each bay | Miniature museum track spotlights with subtle dust motes |
+
+*(7 of 9 concept-sheet fixtures selected by the user; travertine pedestal candle and terracotta lucerna were dropped.)*
 
 ### Implementation Approach (Procedural Three.js)
 
@@ -148,3 +150,28 @@ npm run build
    - Ship Roman Travertine, Retro Amber, and Ancient Archive on the existing shelf with smooth per-book spotlights and hover/peek/open interactions.
 2. **Slice 2 — Zoom-Out 3D Bookcase / Alcove View & Procedural 3D Fixtures**
    - `src/bookcase.ts`, `src/fixtures.ts`, camera transition, interactive on-shelf light toggle/dimmer, and theme-paired Three.js candle/lamp/oil fixtures wired into `src/lampshow.ts`.
+
+## 12. Warm & Artistic Extras (Saved for Later)
+
+Deferred backlog ideas to give Helk a warm, artistic, soothing feel without cluttering the reader:
+
+- **Atmosphere & Light:**
+  - Drifting dust motes confined to the active spotlight/lamp cone.
+  - Optional time-of-day window light wash synced to the local clock (cool morning → golden afternoon → candlelit night).
+  - Soft shadow-casting architecture (arched window or Venetian-slat rays across the bookshelf wall).
+  - Subtle heat shimmer / breathing light flicker cast onto nearby spines from ribbed-amber glass and smoked lanterns.
+- **Curated Shelf Props (optional bookends / shelf rests):**
+  - *Roman Travertine:* alabaster bowl, bronze bookmark on the ledge, miniature travertine plinth/bust.
+  - *Ancient Archive:* brass magnifying glass, small hourglass (gentle reading timer), folded archival folio box.
+  - *Retro Amber:* ceramic espresso cup (faint steam while reading), brass bookend, small trailing potted plant.
+- **Tactile Paper & Reading Rituals:**
+  - Physical silk bookmark ribbons (burgundy, forest, ochre, raw linen) hanging beneath books on the shelf.
+  - Minimal embossed *ex-libris* inside-cover bookplate stamped with library name / reading dates.
+  - Gently worn spines with slight height/lean variation and metallic gold-leaf glint as the spotlight passes.
+  - Optional session companion on the desk corner: slowly burning-down candle or incense stick with a thin smoke curl.
+- **Gentle Ambient Soundscape (opt-in, ultra-minimal):**
+  - Single quiet toggle beside the dimmer: soft rain on leaded glass, distant fireplace crackle / library room tone, and subtle foley (paper turn, book sliding off oak, brass lamp click).
+- **Quiet Hours & Transitions:**
+  - Dim-the-room focus fade when opening a book (shelf falls into warm twilight, desk lamp stays lit).
+  - Calm, weighted camera glide from alcove → open book.
+  - Whisper of analog film grain in `retro` and muted chiaroscuro vignette in `archive`.

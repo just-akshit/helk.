@@ -59,6 +59,13 @@ For step-by-step implementation details, files, and verification commands, see [
 - [ ] **Task E2 — Railway Deploy (R2 deferred until public launch)** — Minimal `server/Dockerfile`, persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod
 - [ ] **Task F — Phase 4: Helk on iPhone (PWA First)** — HTTPS preview test on real iPhone, mobile layout/perf polish, later Capacitor / thin Swift shell
 
+### Deferred — Interactive Bookshelf, Themes, Lighting & Artistic Extras
+- [ ] **Spec saved for later** — [docs/superpowers/specs/2026-12-29-helk-bookshelf-themes-design.md](./superpowers/specs/2026-12-29-helk-bookshelf-themes-design.md)
+  - Themes: Roman Travertine, Retro Amber, Ancient Archive (Dither added separately later; no slot)
+  - Per-book dynamic spotlight, two-stage hover/peek/open interaction, zoom-out 3D bookcase
+  - 7 selected procedural Three.js lighting fixtures (2 candles, 3 desk lamps, 2 oil lamps; optional Blender `.glb` upgrades later)
+  - Section 12 backlog: dust motes, time-of-day window light, shadow rays, shelf props, silk bookmark ribbons, ex-libris bookplates, ambient soundscape, quiet-hours transitions
+
 ---
 
 ## Phase 6 — Depth & Delight (in value order)
