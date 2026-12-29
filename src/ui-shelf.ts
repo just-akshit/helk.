@@ -1,6 +1,7 @@
 // Adding books, and how they stand: grouped, in which order, on which of your own shelves.
 import { ICON, nameIt } from './icons.ts';
 import { GROUPS, ORDERS } from './arrange.ts';
+import { collectAllTags, matchSmartShelf, SMART_SHELVES, type SmartShelfKey } from './tags.ts';
 import { $, choose, esc, typing } from './ui-common.ts';
 import type { BookMeta, Shelf } from './types.ts';
 
@@ -20,6 +21,7 @@ interface ShelfApp {
   readonly reverse: boolean;
   readonly shelves: readonly Shelf[];
   readonly metas: readonly BookMeta[];
+  readonly marks?: Map<string, number>;
   readonly shelf: {
     readonly rows: readonly ShelfRow[];
     goToRow(index: number): void;
@@ -148,6 +150,50 @@ export class ShelfUI {
         });
       }
     }
+    this.syncSmartSummary();
     this.placePop();
+  }
+
+  private syncSmartSummary(): void {
+    const app = this.app;
+    const pop = $('arrange-pop');
+    const anchor = $('ap-shelves');
+    if (!pop || !anchor) return;
+    let smart = $('ap-smart');
+    if (!smart) {
+      smart = document.createElement('div');
+      smart.id = 'ap-smart';
+      smart.style.cssText = 'margin-top:8px;padding-top:6px;border-top:0.5px solid var(--line)';
+      anchor.insertAdjacentElement('afterend', smart);
+      smart.addEventListener('click', (e: MouseEvent) => {
+        const smartBtn = (e.target as Element | null)?.closest<HTMLButtonElement>('[data-smart]');
+        if (smartBtn) {
+          const key = smartBtn.dataset.smart as SmartShelfKey;
+          if (key === 'recent') app.setArrangement({ order: 'recent', reverse: false });
+          else if (key === 'annotated') app.setArrangement({ order: 'marked', reverse: false });
+          else app.setArrangement({ group: 'status' });
+          this.closePopovers();
+          return;
+        }
+        const tagBtn = (e.target as Element | null)?.closest<HTMLButtonElement>('[data-tag]');
+        if (tagBtn) {
+          app.setArrangement({ group: 'tag' });
+          this.closePopovers();
+        }
+      });
+    }
+    const now = Date.now();
+    const markCounts = app.marks ?? new Map<string, number>();
+    const smartRows = SMART_SHELVES.map((s) => {
+      const count = app.metas.filter((m) => matchSmartShelf(s.key, m, undefined, markCounts, now)).length;
+      return `<li><button type="button" data-smart="${s.key}"><span>${esc(s.label)}</span><span class="n">${count}</span></button></li>`;
+    }).join('');
+    const tags = collectAllTags(app.metas);
+    const tagBlock = tags.length
+      ? `<h3 style="margin:8px 10px 2px;font-size:13px;font-weight:400;color:var(--text2)">Tags</h3><ul class="rows" style="margin:0">${tags
+          .map((t) => `<li><button type="button" data-tag="${esc(t.tag)}"><span>#${esc(t.tag)}</span><span class="n">${t.count}</span></button></li>`)
+          .join('')}</ul>`
+      : '';
+    smart.innerHTML = `<h3 style="margin:2px 10px 2px;font-size:13px;font-weight:400;color:var(--text2)">Smart shelves</h3><ul class="rows" style="margin:0">${smartRows}</ul>${tagBlock}`;
   }
 }
