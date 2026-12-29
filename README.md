@@ -4,7 +4,7 @@ A personal, very fast 3D bookshelf and reader for your PDFs and EPUBs — and a 
 
 Helk starts from [Folio](https://github.com/proclus381/folio) v1.0.1 and will grow into an offline-first, TypeScript library that syncs across Mac and iPhone like Apple Books, with typed notes, richer highlights and mobile apps.
 
-**Status:** TypeScript frontend migration, notes/highlights, and Sync v1 with E2E encryption are complete. Phase 5 (Tauri v2 desktop shell) is in progress. See [docs/task.md](docs/task.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status:** TypeScript frontend migration, notes/highlights, Sync v1 with E2E encryption, and Phase 5 (Tauri v2 desktop shell) are complete. See [docs/task.md](docs/task.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Development
 
@@ -35,7 +35,6 @@ npm run desktop:build
 | `src-tauri/` | Tauri v2 desktop shell (`io.github.just-akshit.helk`) |
 | `assets/`, `fonts/`, `icons/` | Textures, book faces, typefaces, app icons |
 | `vendor/` | Three.js, PDF.js, pdf-lib |
-| `desktop/` | Legacy Electron shell (to be retired after Tauri parity) |
 | `docs/` | Roadmap, task list, and design specs |
 
 ## Licence
