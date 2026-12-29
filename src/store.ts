@@ -160,6 +160,14 @@ const reqP = <T>(req: IDBRequest<T>): Promise<T> =>
     req.onerror = () => reject(req.error);
   });
 
+/**
+ * Wait for every library write queued so far to commit. IndexedDB runs overlapping readwrite transactions in creation
+ * order, so a no-op transaction across all stores settles only after the writes before it are on disk.
+ */
+export function flush(): Promise<void> {
+  return tx(['books', 'files', 'covers', 'marks', 'notes', 'outbox'], 'readwrite', () => undefined);
+}
+
 export async function persist(): Promise<boolean> {
   try {
     if (navigator.storage && navigator.storage.persist) return await navigator.storage.persist();

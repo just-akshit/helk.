@@ -14,10 +14,12 @@ For step-by-step implementation details, files, and verification commands, see [
 | **2. Notes & Highlights** | IndexedDB v2, typed notes, highlights, Markdown export | Done |
 | **3. Helk Sync v1** | Go sync server + SQLite + BlobStore + auth/CORS + Settings UI + metadata/blob/ink sync (PRs #6–#13) | **Done** (`df702cd`) |
 | **Task D. Repo Hygiene** | Dependabot PR #1 closed cleanly (legacy Electron retiring in Phase 5) | **Done** |
-| **Task E. Security & Deploy** | E2E encryption (day one) → Pre-Deploy UI/UX Sprint → Railway deploy (`LocalDiskStore` default; R2 deferred until public launch) | **Next** |
-| **4. Helk for iPhone** | PWA first → Capacitor → thin Swift shell | Queued |
-| **5. Desktop without Electron** | Tauri shell replacing Electron | Not started |
-| **6. Depth & Delight** | Search, tags, stats, dictionary, read-aloud, Pencil, Android | Not started |
+| **Task E1. E2E Encryption** | Web Crypto AES-256-GCM payload & blob encryption + PBKDF2-SHA256 310k + Settings passphrase (PR #15) | **Done** (`5d4c1b3`) |
+| **TypeScript Migration** | All frontend modules migrated (`107 .ts`, `0 .js` in `src/`) + Vite dev worker fix (PRs #16–#31) | **Done** (`1a49701`) |
+| **5. Desktop without Electron** | Tauri v2 shell replacing Electron (Slice 5A scaffold in progress) | **In Progress** |
+| **6. Depth & Delight** | Search, tags, stats, dictionary, read-aloud, Pencil, Android | Queued |
+| **4. Helk for iPhone** | PWA first → Capacitor → thin Swift shell (deferred until after 5 & 6) | Deferred |
+| **Task E2. Production Deploy** | Railway/R2 production deployment (deferred until app is feature-complete) | Deferred |
 
 ---
 
@@ -30,6 +32,8 @@ For step-by-step implementation details, files, and verification commands, see [
 - [x] **Blob Sync (`fileSha256`, `coverSha256`, `HEAD` dedup, lazy verified download)** (PR #12)
 - [x] **Ink Marks Sync (`kind: 'mark'`, tombstones, live redraw)** (PR #13)
 - [x] **Dependabot PR #1 closed cleanly** (legacy `desktop/` `js-yaml` bump)
+- [x] **E2E Encryption (`src/crypto.ts`, PR #15)** — AES-256-GCM payload/blob encryption, PBKDF2-SHA256 310k, auto-synced salt, Settings passphrase + recovery warning
+- [x] **Full Frontend TypeScript Migration (PRs #16–#31)** — `src/` is 100% TypeScript (`107 .ts`, `0 .js`), strict typecheck, 199 tests, Vite build + dev-server worker fix
 
 ---
 
@@ -45,30 +49,15 @@ For step-by-step implementation details, files, and verification commands, see [
 
 ## Next Queue
 
-### Task E1 — E2E Encryption (Day One)
-- [ ] Client-side AES-256-GCM encryption via Web Crypto (`src/crypto.ts`) for sync payloads and blobs.
-- [ ] Passphrase-derived key (PBKDF2 / HKDF) stored in memory / optional local persistence; server never sees plaintext or key.
-- [ ] Sync settings UI field for encryption passphrase + clear recovery warning.
+### Active Queue — Phase 5: Desktop without Electron (Tauri v2)
+- [x] **Design spec** — [docs/superpowers/specs/2026-12-29-helk-tauri-desktop-design.md](./superpowers/specs/2026-12-29-helk-tauri-desktop-design.md)
+- [x] **Slice 5A — Helk branding + Tauri scaffold** — Rename user-facing Folio → Helk, `window.helk`, `src-tauri/`, icons, minimal `src/desktop.ts`
+- [x] **Slice 5B — Desktop parity** — File associations (`.pdf`, `.epub`, `.txt`, `.md`, `.xml`), single-instance handoff, safe-close flush, native menus, window state, CSP, updater
+- [ ] **Slice 5C — CI & Electron retirement** — Cross-platform Tauri CI installers, verify parity, delete `desktop/` Electron
 
-### Pre-Deploy Frontend & UI/UX Sprint (from `Ui` thread)
-- [ ] Polish core UI/UX before Railway deploy (`LocalDiskStore` stays default for solo local dev; **Cloudflare R2** deferred until public/open-source launch).
-
-### Task E2 — Railway Deploy (R2 deferred until public launch)
-- [ ] `R2Store` implementing `blobs.BlobStore` (`aws-sdk-go-v2/service/s3`), selected via `BLOB_BACKEND=r2` (`local` default).
-- [ ] Minimal multi-stage `server/Dockerfile` + Railway config (persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod).
-
-### Task F — Phase 4: Helk on iPhone (PWA First)
-- [ ] **PWA smoke test on iPhone** — Install from home screen, test shelf/page-turns/notes/E2E sync on real mobile Safari.
-- [ ] **Mobile polish** — Fix touch, layout, memory, and WebGL frame-time issues on phone.
-- [ ] **Later: Capacitor → thin Swift shell** — Durable storage, share-sheet import, Files/iCloud Drive picker, background sync, TestFlight.
-
----
-
-## Phase 5 — Desktop without Electron
-
-- [ ] **Tauri shell** — Wrap the same Vite web core in Tauri (Rust core + system webview).
-- [ ] **Desktop parity** — File associations (`.pdf`, `.epub`, `.txt`, `.md`), safe close, auto-updater, CI installers (macOS/Windows/Linux).
-- [ ] **Retire Electron** — Remove `desktop/` once Tauri passes parity checks.
+### Deferred — Production Deploy & iPhone Testing
+- [ ] **Task E2 — Railway Deploy (R2 deferred until public launch)** — Minimal `server/Dockerfile`, persistent volume for `helk.db`, fail startup if `HELK_AUTH_TOKEN` unset in prod
+- [ ] **Task F — Phase 4: Helk on iPhone (PWA First)** — HTTPS preview test on real iPhone, mobile layout/perf polish, later Capacitor / thin Swift shell
 
 ---
 

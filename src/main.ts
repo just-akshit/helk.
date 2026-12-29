@@ -1,4 +1,4 @@
-// Folio — app bootstrap: renderer, scene, lights, camera framing, input routing, library state.
+// Helk — app bootstrap: renderer, scene, lights, camera framing, input routing, library state.
 
 import * as THREE from 'three';
 import { sha256Hex } from './sync.ts';
@@ -909,6 +909,12 @@ class App {
     this.reader.saveNow();
   }
 
+  /** Save what is debounced, then wait for the library's queued IndexedDB writes to commit. */
+  async flush(): Promise<void> {
+    this.saveNow();
+    await store.flush();
+  }
+
   // ---------------------------------------------------------------- your shelves
   createShelf(name: string): ShelfDef {
     const s: ShelfDef = { id: newShelfId(), name: (name || '').trim().slice(0, 40) || 'New shelf' };
@@ -1282,7 +1288,7 @@ class App {
       this.saveNow();
       const file = await makeBackup(this.metas as unknown as Parameters<typeof makeBackup>[0], (i, n, title) => this.ui.toast(title || 'Backup', 60000, (i + 0.5) / n));
       this.ui.hideToast();
-      if (await this.giveFile(file, 'Folio')) this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
+      if (await this.giveFile(file, 'Helk')) this.ui.toast(`${this.metas.length} ${this.metas.length === 1 ? 'book' : 'books'} saved`, 3000);
     } catch (err: unknown) {
       console.error('backup', err);
       this.ui.toast('The backup failed: ' + (err instanceof Error ? err.message : String(err)), 7000);
@@ -1295,7 +1301,7 @@ class App {
   bringBack(file: File): Promise<unknown> {
     return this.queueImport(1, async () => {
       const back = await openBackup(file);
-      if (!back) return this.ui.toast('That is not a Folio backup', 5000);
+      if (!back) return this.ui.toast('That is not a Helk backup', 5000);
       this.saveNow();
       const res = (await restoreBackup(back, this.metas as unknown as Parameters<typeof restoreBackup>[1], (i, n, title) => this.ui.toast(title, 60000, (i + 0.5) / n))) as RestoreResult;
       if (res.settings) {
@@ -2019,12 +2025,12 @@ class App {
 
 declare global {
   interface Window {
-    folio?: App;
+    helk?: App;
   }
 }
 
 const app = new App();
-window.folio = app;
+window.helk = app;
 app.init().catch((err: unknown) => {
   console.error(err);
   document.body.insertAdjacentHTML('beforeend', `<p style="position:fixed;left:16px;bottom:60px;font:12px monospace">Could not start: ${String(err instanceof Error ? err.message : err)}</p>`);
@@ -2040,6 +2046,13 @@ import('./sync-runtime.ts')
     }),
   )
   .catch(() => {});
+
+// Tauri v2 desktop bridge (no-op in regular browsers / PWA).
+if ('__TAURI_INTERNALS__' in window) {
+  import('./desktop.ts')
+    .then((m) => m.initDesktop())
+    .catch((err: unknown) => console.warn('[desktop] init failed:', err));
+}
 
 window.addEventListener('helk-library-changed', async () => {
   app.shelves = loadShelves();

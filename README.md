@@ -4,35 +4,39 @@ A personal, very fast 3D bookshelf and reader for your PDFs and EPUBs — and a 
 
 Helk starts from [Folio](https://github.com/proclus381/folio) v1.0.1 and will grow into an offline-first, TypeScript library that syncs across Mac and iPhone like Apple Books, with typed notes, richer highlights and mobile apps.
 
-**Status:** baseline imported, planning. See [docs/ROADMAP.md](docs/ROADMAP.md) for the audit of what Folio already does, what Helk adds, the architecture and the phase plan.
+**Status:** TypeScript frontend migration, notes/highlights, and Sync v1 with E2E encryption are complete. Phase 5 (Tauri v2 desktop shell) is in progress. See [docs/task.md](docs/task.md) and [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Try it now
+## Development
 
-The web app needs no build step:
+Requires Node 22.12+ (and Rust stable for the desktop shell):
 
 ```bash
-python3 -m http.server 8765
-# open http://localhost:8765
+npm ci
+npm run dev        # Vite dev server at http://localhost:5173
+npm run typecheck  # tsc --noEmit
+npm test           # Node test runner (test/*.test.ts)
+npm run build      # Production build in dist/
 ```
 
-The desktop shell (Electron, as inherited from Folio) needs Node 22.12+:
+Desktop app (Tauri v2):
 
 ```bash
-cd desktop
-npm ci
-npm start
+npm run desktop:dev
+npm run desktop:build
 ```
 
 ## What's here
 
 | Path | What it is |
 | --- | --- |
-| `index.html`, `css/`, `js/` | The PWA shell and the app: 3D shelf, reader, typesetter, notes panel, catalogue |
+| `src/` | 100% TypeScript frontend: 3D shelf, reader, typesetter, notes, sync client, catalogue, desktop bridge |
+| `server/` | Optional Go sync backend (SQLite, blob store, auth/CORS) |
+| `test/` | Unit, differential, and E2E tests (`test/*.test.ts`) |
+| `src-tauri/` | Tauri v2 desktop shell (`io.github.just-akshit.helk`) |
 | `assets/`, `fonts/`, `icons/` | Textures, book faces, typefaces, app icons |
 | `vendor/` | Three.js, PDF.js, pdf-lib |
-| `sw.js`, `manifest.webmanifest` | Offline cache and installable-app manifest |
-| `desktop/` | Electron shell, installer config, tests and release notes |
-| `docs/ROADMAP.md` | Feature audit, Helk additions, architecture and roadmap |
+| `desktop/` | Legacy Electron shell (to be retired after Tauri parity) |
+| `docs/` | Roadmap, task list, and design specs |
 
 ## Licence
 
