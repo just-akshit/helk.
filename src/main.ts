@@ -13,6 +13,7 @@ import { edgesPicture } from './bookmats.ts';
 import { loadBindings, setDefaultBinding } from './binding.ts';
 import { restyleBookMaterials } from './book3d.ts';
 import { UI } from './ui.ts';
+import { MotionGuard, readPowerSave, writePowerSave } from './perf.ts';
 import { LibrarySearchUI } from './ui-search.ts';
 import { localDateKey, recordSession, type ReadingDay } from './stats.ts';
 import { Loupe } from './loupe.ts';
@@ -277,8 +278,12 @@ class App {
 
   w = 0;
   h = 0;
-  lightRate = 30;
+  lightRate = readPowerSave() ? 15 : 30;
   strain = 0;
+  powerSave = readPowerSave();
+  motionGuard = new MotionGuard({ dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, powerSave: this.powerSave });
+  rafId = 0;
+  lightTimer: ReturnType<typeof setTimeout> | number = 0;
   toneBusy = false;
   toneTried: Set<string> | null = null;
   peek: PeekState | null = null;
@@ -389,14 +394,14 @@ class App {
     this.emptyBin(); // (books removed last time)
     this.ui.syncLight(this.lighting);
     store.persist();
-    requestAnimationFrame((t) => this.frame(t));
+    this.invalidate();
     setTimeout(() => this.reader.warm(), 1500); // the open book's parts and shaders, before the first one opens
   }
 
   // ================================================================= renderer & scene
   initRenderer(): void {
     const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    r.setPixelRatio(this.motionGuard.currentRatio());
     r.setClearColor(0x000000, 0);
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer = r;
@@ -452,9 +457,10 @@ class App {
     const h = window.innerHeight;
     this.w = w;
     this.h = h;
-    this.lightRate = 30; // how often a second moving light is drawn; frame() lowers it where the device can't keep up
+    this.lightRate = this.powerSave ? 15 : 30; // how often a second moving light is drawn; frame() lowers it where the device can't keep up
     this.strain = 0;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2); // (another screen, or the browser's own zoom, changes it)
+    this.motionGuard.setDevicePixelRatio(window.devicePixelRatio || 1);
+    const ratio = this.motionGuard.currentRatio(); // (another screen, or the browser's own zoom, changes it)
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -484,8 +490,36 @@ class App {
     return (2 * Math.tan((FOV * DEG) / 2) * dist) / this.height;
   }
 
+  wake(): void {
+    if (this.rafId || document.hidden) return;
+    if (this.lightTimer) {
+      clearTimeout(this.lightTimer);
+      this.lightTimer = 0;
+    }
+    this.rafId = requestAnimationFrame((t) => this.frame(t));
+  }
+
   invalidate(): void {
     this.dirty = Math.max(this.dirty, 2);
+    this.wake();
+  }
+
+  applyPixelRatio(ratio: number): void {
+    if (!this.renderer || this.renderer.getPixelRatio() === ratio) return;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(this.w || window.innerWidth, this.h || window.innerHeight, false);
+    if (this.stage) this.stage.stale = true;
+    this.magnifier && this.magnifier.setSize(this.width, this.height, ratio, this.renderer.capabilities.maxTextureSize);
+  }
+
+  setPowerSave(on: boolean): void {
+    this.powerSave = on;
+    writePowerSave(on);
+    this.motionGuard.setPowerSave(on);
+    this.lightRate = on ? 15 : 30;
+    this.applyPixelRatio(this.motionGuard.currentRatio());
+    if (this.reader?.isOpen) this.reader.evictPages();
+    this.invalidate();
   }
 
   // ================================================================= library
@@ -1971,7 +2005,7 @@ class App {
 
   // ================================================================= loop
   frame(tms: number): void {
-    requestAnimationFrame((t) => this.frame(t));
+    this.rafId = 0;
     if (document.hidden) return;
     const t = tms / 1000;
     const gap = t - this.lastT;
@@ -1979,12 +2013,12 @@ class App {
     this.lastT = t;
     if (this.lightOnly && gap < 1) this.strain += ((gap > 0.025 ? 1 : 0) - this.strain) * 0.08;
     this.lightOnly = false;
-    if (this.strain > 0.5) this.lightRate = 15; // (this device can't draw them faster without working hard all the time)
+    if (this.strain > 0.5 || this.powerSave) this.lightRate = 15; // (this device can't draw them faster without working hard all the time)
     this.clock += dt;
 
     let busy = false;
-    if (this.shelf.update(dt)) busy = true;
     if (this.reader.update(dt, this.clock)) busy = true;
+    if (this.shelf.update(dt)) busy = true;
     if (this.magnifier.enabled && this.magnifier.update(dt)) busy = true;
     const lightFps = this.lighting.update(dt);
     if (this.palette.update(dt, this.lighting.evening)) busy = true;
@@ -2018,6 +2052,13 @@ class App {
       this.stage.stale = true;
       busy = true;
     }
+
+    const mg = this.motionGuard.step(gap * 1000, busy);
+    if (mg.changed) {
+      this.applyPixelRatio(mg.ratio);
+      this.dirty = Math.max(this.dirty, 2);
+    }
+
     if (busy) this.dirty = Math.max(this.dirty, 2);
     // a light alone needs only the frames it asks for (flames, leaves and rain 30 a second, or 15 where that is
     // hard work, a lamp none): kinder to the battery during a long sitting
@@ -2031,6 +2072,18 @@ class App {
       this.draw();
     }
     if (this.reader.isOpen) this.reader.carrier.step(busy);
+
+    if (busy || this.dirty > 0 || (this.pending && this.pending.id)) {
+      this.wake();
+    } else if (lightFps) {
+      const interval = Math.max(16, Math.round(1000 / Math.min(lightFps, this.lightRate)));
+      if (!this.lightTimer) {
+        this.lightTimer = setTimeout(() => {
+          this.lightTimer = 0;
+          this.invalidate();
+        }, interval);
+      }
+    }
   }
 
   /** What there is to see, onto the canvas. */

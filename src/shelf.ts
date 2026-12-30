@@ -231,6 +231,9 @@ export interface ShelfAppHost {
   reader: {
     entry: ShelfEntry | null;
     isOpen: boolean;
+    phase?: string | null;
+    openness?: number;
+    root?: { position: THREE.Vector3; scale: THREE.Vector3 };
   };
   stage?: {
     rushing?: boolean;
@@ -1019,21 +1022,23 @@ export class Shelf {
     for (const row of this.rows) {
       const seen: ShelfEntry[] = [];
       for (const e of row.entries) {
-        const p = e.slot.position;
+        const closingShadow = e === this.hiddenEntry && app.reader.phase === 'closing' && (app.reader.openness ?? 1) < 0.08 && app.reader.root;
+        const p = closingShadow ? app.reader.root!.position : e.slot.position;
         if (!e.slot.visible && e !== this.hiddenEntry) continue;
+        const scale = closingShadow ? app.reader.root!.scale.x : S;
         const c = Math.cos(e.yaw);
         const s = Math.sin(e.yaw);
-        const w = (e.d.closedW * S) / 2;
-        const t = (e.d.T * S) / 2;
+        const w = (e.d.closedW * scale) / 2;
+        const t = (e.d.T * scale) / 2;
         const b = (e.box ||= { x: 0, z: 0, yaw: 0, w: 0, t: 0, y0: 0, y1: 0, color: new THREE.Color() });
-        const h = (e.d.Hc * S) / 2;
+        const h = (e.d.Hc * scale) / 2;
         Object.assign(b, { x: p.x, z: p.z, yaw: e.yaw, w, t, y0: p.y - h, y1: p.y + h, front: p.z + Math.abs(s) * w + Math.abs(c) * t });
         b.color.set(e.look.cloth).multiplyScalar(0.85);
         // its corners: (x, z) twice in each vector
         b.c = [p.x - w * c - t * s, p.z + w * s - t * c, p.x + w * c - t * s, p.z - w * s - t * c, p.x + w * c + t * s, p.z - w * s + t * c, p.x - w * c + t * s, p.z + w * s + t * c];
-        if (e === this.hiddenEntry) continue; // (it's in your hands)
+        if (e === this.hiddenEntry && !closingShadow) continue; // (it's in your hands)
         seen.push(e);
-        sum = (sum * 31 + p.x * 7.13 + p.y * 3.77 + p.z * 5.39 + e.yaw * 11.7 + h) % 1e9;
+        sum = (sum * 31 + p.x * 7.13 + p.y * 3.77 + p.z * 5.39 + e.yaw * 11.7 + h + scale * 3.1) % 1e9;
         // (the book in front stands a little before the others: no light gets through behind it)
         const behind = Math.max(0, Math.min(FACE_PULL, p.z - SHELF_Z - t + 0.6)) * Math.abs(c) * Math.abs(c);
         if (Math.abs(p.x) < reach) all.push(behind > 0.05 ? { ...b, z: p.z - behind / 2, t: t + behind / 2 } : b);
@@ -1059,7 +1064,7 @@ export class Shelf {
       });
     }
     const h = this.hiddenEntry;
-    if (h && h.mats) {
+    if (h && h.mats && app.reader.phase !== 'closing') {
       for (const g of h.mats.gates.gateT.value) g.set(0, 0);
       h.mats.gates.foot.value = -1e4;
     }
